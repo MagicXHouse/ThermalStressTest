@@ -90,6 +90,13 @@ export class Stress2DController extends Component {
     /** 进场景前的全局设计分辨率（切回 3D 场景时还原，避免全局副作用） */
     private _oldDesign: { width: number; height: number; policy: any } | null = null;
 
+    // ==================== 命令通道（与 3D 的 stressCmd 同格式） ====================
+
+    /** 2D 专用命令槽（读走即删）；同时兼容 3D 文档里的 `__stressCmd` */
+    private static readonly CMD_KEY = '__stress2dCmd';
+    private static readonly CMD_KEY_LEGACY = '__stressCmd';
+    private _cmdAccum = 0;
+
     protected onLoad (): void {
         // 进入 2D 场景才把设计分辨率改成 1280x720（16:9，fitHeight）；
         // 先存旧值，onDestroy 还原，切回 3D 场景不会带着这个副作用。
@@ -117,6 +124,12 @@ export class Stress2DController extends Component {
         this._panelTimer = 0;
 
         (globalThis as any).stress2d = this;
+        // 与 3D 控制器同格式的命令入口：能访问全局时 stressCmd('scale:0.5')；
+        // 只能访问 storage 时（微信开发者工具控制台）用 __stress2dCmd / __stressCmd。
+        (globalThis as any).stressCmd = (c: string): any => this.execCommand(String(c || ''));
+        console.log('[Stress2D] 命令通道：stressCmd(\'scale:0.5\') 或 '
+            + 'wx.setStorageSync(\'__stress2dCmd\', \'scale:0.5\')');
+        console.log('  可用：scale:0.5 overdraw:16 sprites:600:8000 probe probegpu probecpu shots status csv reset');
         console.log('[Stress2D] 场景就绪：overdraw=' + this.overdraw() + '，sprites=' + this.sprites()
             + '，jsOps=' + this.jsOps() + '，shadingScale=' + this.shadingScale().toFixed(2));
         console.log('  API: stress2d.setOverdraw(n) | setSprites(m, jsOps) | setScale(s) | runProbe() | probeGpu() | probeCpu() | captureShots() | getStatus()');
@@ -181,6 +194,7 @@ export class Stress2DController extends Component {
 
         if (this._csv) this._csv.tick();
         if (this._probe) this._probe.onFrame(dt);
+        this._pollCommand(dt);
 
         // 面板 4Hz 刷新：够现场看，又不给 update 增加可观测的负载
         this._panelTimer += dt;
@@ -318,6 +332,107 @@ export class Stress2DController extends Component {
     /** 探针换段时立即落一行 CSV（在切 probe_segment 之前调用，记的是刚结束那一段） */
     public flushCsvRow (): void {
         if (this._csv) this._csv.flushNow();
+    }
+
+    // ==================== 命令通道（与 3D 同语法） ====================
+
+    /**
+     * 每 0.5s 轮询一次命令槽，与 3D 控制器同一套机制——这样"只能访问 storage、
+     * 访问不到游戏全局变量"的控制台（WeChat 开发者工具）也能发命令。
+     * 通道 1（微信小游戏）：wx.setStorageSync('__stress2dCmd', 'scale:0.5')
+     * 通道 2（web 预览）：localStorage.setItem('__stress2dCmd', 'scale:0.5')
+     * 读走即删，避免同一条命令被执行两轮。
+     */
+    private _pollCommand (dt: number): void {
+        this._cmdAccum += dt;
+        if (this._cmdAccum < 0.5) return;
+        this._cmdAccum = 0;
+
+        const g: any = globalThis as any;
+        const wxApi: any = g.wx;
+        const useWx = !!(wxApi && typeof wxApi.getStorageSync === 'function');
+        const ls: any = !useWx ? g.localStorage : null;
+
+        let cmd = '';
+        try {
+            const keys = [Stress2DController.CMD_KEY, Stress2DController.CMD_KEY_LEGACY];
+            for (let i = 0; i < keys.length && !cmd; i++) {
+                const k = keys[i];
+                let v: any = '';
+                if (useWx) v = wxApi.getStorageSync(k);
+                else if (ls && typeof ls.getItem === 'function') v = ls.getItem(k);
+                if (v) {
+                    cmd = String(v);
+                    if (useWx) wxApi.removeStorageSync(k);
+                    else if (ls && typeof ls.removeItem === 'function') ls.removeItem(k);
+                }
+            }
+        } catch (e) {
+            return;
+        }
+        if (!cmd) return;
+
+        try {
+            const result = this.execCommand(cmd);
+            if (result !== undefined) {
+                let text: string;
+                try {
+                    text = typeof result === 'object' ? JSON.stringify(result) : String(result);
+                } catch (e) {
+                    text = String(result);
+                }
+                console.log('[Stress2D] result: ' + text);
+            }
+        } catch (e) {
+            console.warn('[Stress2D] 命令执行失败: ' + cmd + ' / ' + String(e));
+        }
+    }
+
+    /**
+     * 执行一条命令，语法与 3D 的 `stressCmd` 完全一致：`名字` 或 `名字:参数`。
+     *   scale:0.5        overdraw:16       sprites:600        sprites:600:8000
+     *   ops:8000         probe             probegpu           probecpu
+     *   shots            status            csv                reset
+     */
+    public execCommand (cmd: string): any {
+        const raw = String(cmd || '').trim();
+        if (!raw) return;
+        const idx = raw.indexOf(':');
+        const name = (idx < 0 ? raw : raw.slice(0, idx)).trim();
+        const arg = idx < 0 ? '' : raw.slice(idx + 1).trim();
+        const num = Number(arg);
+
+        console.log('[Stress2D] exec: ' + raw);
+
+        switch (name) {
+            case 'scale': return this.setScale(num);
+            case 'overdraw': case 'od': return this.setOverdraw(num);
+            case 'sprites': case 'swarm': {
+                const parts = arg.split(':');
+                return this.setSprites(Number(parts[0]), parts.length > 1 ? Number(parts[1]) : undefined);
+            }
+            case 'ops': return this.setSprites(this.sprites(), num);
+            case 'probe': case 'runprobe': return this.runProbe();
+            case 'probegpu': case 'gpup': return this.probeGpu();
+            case 'probecpu': case 'cpup': return this.probeCpu();
+            case 'shots': case 'capture': return this.captureShots();
+            case 'status': case 'log': return this.getStatus();
+            case 'csv': {
+                const text = this.getCsvText();
+                console.log(text);
+                console.log('[Stress2D] csv 行数: ' + text.split('\n').length);
+                return undefined;
+            }
+            case 'reset': {
+                this.setOverdraw(8);
+                this.setSprites(0);
+                this.setScale(1.0);
+                return this.getStatus();
+            }
+            default:
+                console.warn('[Stress2D] 未知命令: ' + raw
+                    + '；可用：scale:/overdraw:/sprites:/ops:/probe/probegpu/probecpu/shots/status/csv/reset');
+        }
     }
 
     /** 一次取全部实测值（探针、CSV 扩展、现场复现都读这里，避免各自造数） */
