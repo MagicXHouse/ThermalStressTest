@@ -21,10 +21,10 @@
             "_value": false
           },
           "animation": {
-            "_value": true
+            "_value": false
           },
           "skeletal-animation": {
-            "_value": true
+            "_value": false
           },
           "3d": {
             "_value": true
@@ -60,7 +60,7 @@
             "_value": true
           },
           "physics": {
-            "_value": true,
+            "_value": false,
             "_option": "physics-ammo"
           },
           "physics-ammo": {
@@ -82,7 +82,7 @@
             "_value": false
           },
           "physics-2d": {
-            "_value": true,
+            "_value": false,
             "_option": "physics-2d-box2d"
           },
           "physics-2d-box2d": {
@@ -194,14 +194,12 @@
           }
         },
         "flags": {
-          "LOAD_SPINE_MANUALLY": false,
-          "LOAD_BULLET_MANUALLY": false
+          "LOAD_SPINE_MANUALLY": false
         },
         "includeModules": [
           "2d",
           "3d",
           "affine-transform",
-          "animation",
           "audio",
           "base",
           "custom-pipeline",
@@ -214,13 +212,10 @@
           "mask",
           "particle",
           "particle-2d",
-          "physics-2d-box2d",
-          "physics-ammo",
           "primitive",
           "procedural-animation",
           "profiler",
           "rich-text",
-          "skeletal-animation",
           "spine-3.8",
           "terrain",
           "tiled-map",
