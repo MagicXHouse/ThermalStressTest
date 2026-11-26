@@ -82,6 +82,7 @@ export class ProbeRunner {
     private _shotAt = 0;
     private _shotCb: ((url: string) => void) | null = null;
     private _shotPrevSprites = 0;
+    private _shotPrevOverdraw = 0;
     private _shotPrevJsOps = 4000;
 
     private _destroyed = false;
@@ -163,7 +164,10 @@ export class ProbeRunner {
         // 用 setSprites(0) 把 CPU 精灵层收起（3D 那边等价于 rot:0 冻结取景）。
         this._shotPrevSprites = Number(this._ctrl.spriteCount) || 0;
         this._shotPrevJsOps = Number(this._ctrl.jsOps) || 0;
+        this._shotPrevOverdraw = Number(this._ctrl.overdrawCount) || 0;
         this._ctrl.setSprites(0);
+        // 抓图用固定的 4 层：probeGpu 找到的几十层会把画面埋成一片灰，四张图没法比画质
+        this._ctrl.setOverdraw(4);
         console.log('[Probe2D] captureShots: 冻结 SpriteSwarm（' + this._shotPrevSprites + ' → 0），保证四张取景一致');
         this._mode = 'shots';
         this._shotIdx = 0;
@@ -357,9 +361,9 @@ export class ProbeRunner {
             return;
         }
         if (fps > GPU_FPS_MAX) {
-            if (this._gpuN >= 32) {
-                this._abort('probeGpu: overdraw=32 仍有 ' + fps.toFixed(1)
-                    + 'fps（旋钮上限 32 层），找不到 27–48fps 负载点；这台机器 GPU 太快/场景不够重，'
+            if (this._gpuN >= 256) {
+                this._abort('probeGpu: overdraw=256 仍有 ' + fps.toFixed(1)
+                    + 'fps（旋钮上限 256 层），找不到 27–48fps 负载点；这台机器 GPU 太快/场景不够重，'
                     + '可改用 setOverdraw(n) 手动定负载 + runProbe()，或换目标机');
                 return;
             }
@@ -632,12 +636,13 @@ export class ProbeRunner {
         (globalThis as any).__probeShots = this._shots;
     }
 
-    /** 抓图结束后把 SpriteSwarm 恢复回抓图前的数量（抓图期间为 0，保证取景一致） */
+    /** 抓图结束后把 SpriteSwarm / overdraw 恢复回抓图前的值 */
     private _restoreShotLoad (): void {
         if (this._shotPrevSprites > 0) {
             this._ctrl.setSprites(this._shotPrevSprites, this._shotPrevJsOps);
             console.log('[Probe2D] captureShots: 恢复 SpriteSwarm ' + this._shotPrevSprites + ' 个');
         }
+        if (this._shotPrevOverdraw > 0) this._ctrl.setOverdraw(this._shotPrevOverdraw);
     }
 
     private _setFsr (on: boolean): void {

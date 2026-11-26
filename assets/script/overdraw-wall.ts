@@ -1,5 +1,5 @@
 import {
-    _decorator, Component, Node, Sprite, SpriteFrame, Texture2D, UITransform, Color, Layers,
+    _decorator, Component, Node, Sprite, SpriteFrame, Texture2D, UITransform, Color, Layers, Rect, Size,
 } from 'cc';
 
 const { ccclass, property } = _decorator;
@@ -17,7 +17,7 @@ const { ccclass, property } = _decorator;
  */
 @ccclass('OverdrawWall')
 export class OverdrawWall extends Component {
-    @property({ tooltip: '叠层数 = overdraw 旋钮（1–32）；每层 = 每像素多着色一次' })
+    @property({ tooltip: '叠层数 = overdraw 旋钮（1–256）；每层 = 每像素多着色一次' })
     public count = 8;
 
     /** 每层 alpha 的存储（对外是下面的 alpha 访问器，改 property 会立即重绘） */
@@ -131,14 +131,15 @@ export class OverdrawWall extends Component {
     private _paint (node: Node): void {
         const sprite = node.getComponent(Sprite);
         if (!sprite) return;
-        // 深色 + alpha：颜色不打断 2D 合批，叠 N 层仍是 N 次全屏光栅化
-        sprite.color = new Color(24, 32, 44, Math.round(this._alpha * 255));
+        // 蓝灰 + alpha：颜色明显区别于背景(26,34,46)，叠层能看出变亮/变实 ——
+        // 原来的 (24,32,44) 和背景几乎同色，叠 32 层肉眼看不出变化，无法判断叠层到底有没有在画
+        sprite.color = new Color(70, 90, 120, Math.round(this._alpha * 255));
     }
 
     private _clampCount (n: number): number {
         const v = Math.floor(Number(n));
         if (!isFinite(v)) return 1;
-        return Math.max(1, Math.min(32, v));
+        return Math.max(1, Math.min(256, v));
     }
 
     /** 2x2 纯白贴图（运行时就地生成，避免引工程资源；packable=false 不被打进动态图集） */
@@ -157,6 +158,10 @@ export class OverdrawWall extends Component {
         ]));
         const sf = new SpriteFrame();
         sf.texture = tex;
+        // 运行时自建的 frame 不保证 rect/originalSize 有效，显式给一遍：
+        // 缺 originalSize 时 SIMPLE 装配器可能算出 0 尺寸四边形（画不出来也不报错）
+        sf.rect = new Rect(0, 0, 2, 2);
+        sf.originalSize = new Size(2, 2);
         sf.packable = false;
         this._frame = sf;
     }

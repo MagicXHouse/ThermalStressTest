@@ -1,5 +1,5 @@
 import {
-    _decorator, Component, Node, Sprite, SpriteFrame, Texture2D, UITransform, Color, Layers,
+    _decorator, Component, Node, Sprite, SpriteFrame, Texture2D, UITransform, Color, Layers, Rect, Size,
 } from 'cc';
 
 const { ccclass, property } = _decorator;
@@ -245,6 +245,9 @@ export class SpriteSwarm extends Component {
         tex.uploadData(data);
         const sf = new SpriteFrame();
         sf.texture = tex;
+        // 同 overdraw-wall：运行时自建 frame 必须显式给 rect/originalSize
+        sf.rect = new Rect(0, 0, S, S);
+        sf.originalSize = new Size(S, S);
         sf.packable = false;
         this._frame = sf;
     }

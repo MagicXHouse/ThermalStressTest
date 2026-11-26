@@ -140,8 +140,11 @@ export class Stress2DController extends Component {
         console.log('[Stress2D] 命令通道：stressCmd(\'scale:0.5\') 或 wx.stressCmd(\'scale:0.5\') 或 '
             + 'wx.setStorageSync(\'__stress2dCmd\', \'scale:0.5\')');
         console.log('  可用：scale:0.5 overdraw:16 sprites:600:8000 probe probegpu probecpu shots status csv reset');
+        const px = this.pixelInfo();
         console.log('[Stress2D] 场景就绪：overdraw=' + this.overdraw() + '，sprites=' + this.sprites()
-            + '，jsOps=' + this.jsOps() + '，shadingScale=' + this.shadingScale().toFixed(2));
+            + '，jsOps=' + this.jsOps() + '，shadingScale=' + this.shadingScale().toFixed(2)
+            + '，画布设计尺寸=' + this._canvasW + 'x' + this._canvasH
+            + '，可见像素=' + px.width + 'x' + px.height + '，dpr=' + px.dpr);
         console.log('  API: stress2d.setOverdraw(n) | setSprites(m, jsOps) | setScale(s) | runProbe() | probeGpu() | probeCpu() | captureShots() | getStatus()');
         console.log('  自检: stress2d.setScale(0.5) 画面必须明显变糊；不变糊 = 引擎没打 A2 补丁');
         if (this.enableThermalControl) {
@@ -459,6 +462,7 @@ export class Stress2DController extends Component {
             canvasW: this._canvasW,
             canvasH: this._canvasH,
             designResolution: '1280x720',
+            visibleInPixel: this.pixelInfo(),
             probeLowScale: this.lowScale,
             frameRateCap: Number(game.frameRate),
             thermalControl: this.enableThermalControl,
@@ -476,6 +480,18 @@ export class Stress2DController extends Component {
 
     private _ensureProbe (): void {
         if (!this._probe) this._probe = new ProbeRunner(this);
+    }
+
+    /** 真实的可见像素尺寸与 dpr：判断"32 层到底花了多少片元"必须看这个，设计单位会骗人 */
+    private pixelInfo (): { width: number; height: number; dpr: number } {
+        let w = 0; let h = 0;
+        try {
+            const s = view.getVisibleSizeInPixel();
+            w = Math.round(s.width); h = Math.round(s.height);
+        } catch (e) { /* ignore */ }
+        let dpr = 0;
+        try { dpr = Number(view.getDevicePixelRatio()); } catch (e) { dpr = 0; }
+        return { width: w, height: h, dpr: Number(dpr.toFixed(2)) };
     }
 
     /** 读 pipeline 的实时值（温控/外部脚本改过也能反映出来） */
