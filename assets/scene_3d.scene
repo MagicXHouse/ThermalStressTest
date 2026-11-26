@@ -1,7 +1,7 @@
 [
   {
     "__type__": "cc.SceneAsset",
-    "_name": "scene",
+    "_name": "scene_3d",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_native": "",
@@ -11,7 +11,7 @@
   },
   {
     "__type__": "cc.Scene",
-    "_name": "scene",
+    "_name": "scene_3d",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": null,
@@ -316,6 +316,7 @@
     "enableScaleControl": true,
     "enableFrameRateControl": true,
     "useTierLadder": true,
+    "throwInTierApply": false,
     "writeCsv": true,
     "showProfiler": true,
     "heatPlane": {
