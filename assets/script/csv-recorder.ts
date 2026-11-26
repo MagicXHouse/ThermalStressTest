@@ -25,7 +25,10 @@ import { game, director } from 'cc';
 //               —— 不加容差时，VSYNC 抖动 + performance.now() 的浮点误差会让"满帧 60fps"也报 ~59% 掉帧
 // drop_rate_cur 超过"当前目标帧率（1000/game.frameRate）"的帧占比 %。温控降帧后它应当下降，
 //               这是场景 B「温控后掉帧率下降」这条门槛的判据
-export const CSV_HEADER = 'elapsed_s,ts_ms,fps,ft_avg_ms,ft_p95_ms,ft_max_ms,jank_gt_2x,battery_pct,load_gpu_layers,spawn_count,shading_scale,frame_rate,fps_std,drop_rate,drop_rate_cur';
+// overdraw      2D 场景专用：当前 OverdrawWall 的叠层数（3D 场景恒为 0；既有列含义不变，只往后追加）
+// sprite_count  2D 场景专用：当前 SpriteSwarm 的 Sprite 数（3D 场景恒为 0）
+// probe_segment 2D 探针当前段：warmup / A1 / B1 / A2 / B2；不在探针中为 '--'（3D 场景恒为空）
+export const CSV_HEADER = 'elapsed_s,ts_ms,fps,ft_avg_ms,ft_p95_ms,ft_max_ms,jank_gt_2x,battery_pct,load_gpu_layers,spawn_count,shading_scale,frame_rate,fps_std,drop_rate,drop_rate_cur,overdraw,sprite_count,probe_segment';
 
 export class CsvRecorder {
     /** 定时快照的固定文件名（覆盖写）：崩溃最多丢一个 60s 周期 */
@@ -463,6 +466,39 @@ export class CsvRecorder {
         });
     }
 
+    /** 已完成行的 CSV 文本（含表头）；2D 探针结束后落盘/复制用 */
+    public getCsvText (): string {
+        return this._rows.join('\n');
+    }
+
+    /**
+     * 立即把当前窗口压成一行（探针换段时调用）。
+     * 只影响"下一次 5 秒窗口"的起点，不改变 _flushRow 的任何列含义；
+     * 调用方应在切换 probe_segment 之前调用，这样这一行记的是"刚结束那一段"。
+     */
+    public flushNow (): void {
+        if (!this._sampling) return;
+        const now = performance.now();
+        this._flushRow(now);
+        this._windowStart = now;
+        this._windowFrames.length = 0;
+    }
+
+    /** 读控制器上的可选数值列（3D 控制器没有这些字段时返回 '0'，保证列数固定） */
+    private _readCtrlNum (name: string): string {
+        const v = this._ctrl ? this._ctrl[name] : undefined;
+        const n = Number(v);
+        return isFinite(n) ? String(n) : '0';
+    }
+
+    /** 读控制器上的可选字符串列（含逗号时按 CSV 规则转义） */
+    private _readCtrlStr (name: string): string {
+        const v = this._ctrl ? this._ctrl[name] : undefined;
+        if (v === undefined || v === null) return '';
+        const s = String(v);
+        return s.indexOf(',') >= 0 ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+
     /**
      * 把当前 5 秒窗口的统计压成一行 CSV。
      * fps_std 用的是"逐帧 FPS 的标准差"；两种掉帧率都按 DROP_TOLERANCE（5%）判，压掉 vsync/浮点噪声。
@@ -530,7 +566,10 @@ export class CsvRecorder {
             String(game.frameRate),
             fpsStd.toFixed(2),
             dropRate.toFixed(1),
-            dropRateCur.toFixed(1)                     // drop_rate_cur：相对"当前"目标帧率的掉帧率
+            dropRateCur.toFixed(1),                    // drop_rate_cur：相对"当前"目标帧率的掉帧率
+            this._readCtrlNum('overdrawCount'),        // overdraw：2D 场景的 OverdrawWall 层数（3D=0）
+            this._readCtrlNum('spriteCount'),          // sprite_count：2D 场景的 Sprite 数（3D=0）
+            this._readCtrlStr('probeSegment')          // probe_segment：warmup/A1/B1/A2/B2（3D 为空）
         ].join(',');
         this._rows.push(row);
         console.log('[StressTest] ' + row);

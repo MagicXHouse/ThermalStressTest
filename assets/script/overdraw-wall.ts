@@ -20,8 +20,24 @@ export class OverdrawWall extends Component {
     @property({ tooltip: '叠层数 = overdraw 旋钮（1–32）；每层 = 每像素多着色一次' })
     public count = 8;
 
+    /** 每层 alpha 的存储（对外是下面的 alpha 访问器，改 property 会立即重绘） */
+    private _alpha = 0.25;
+
+    /**
+     * 每层 alpha。用访问器而不是普通字段：Inspector / 运行时直接改 `wall.alpha`
+     * 也会走 setter 重绘已创建的层（普通字段只在 setAlpha()/重建时才生效，是个坑）。
+     */
     @property({ range: [0.05, 1, 0.05], slide: true, tooltip: '每层 alpha；必须 < 1，否则驱动可能走不透明快速路径' })
-    public alpha = 0.25;
+    public get alpha (): number {
+        return this._alpha;
+    }
+    public set alpha (v: number) {
+        const n = Number(v);
+        const next = isFinite(n) ? Math.max(0.01, Math.min(1, n)) : 0.25;
+        if (next === this._alpha) return;
+        this._alpha = next;
+        this.repaint();
+    }
 
     @property({ tooltip: '取不到 Canvas 尺寸时用的全屏宽（设计分辨率 1280）' })
     public width = 1280;
@@ -52,12 +68,15 @@ export class OverdrawWall extends Component {
         this.rebuild(this.count);
     }
 
+    /** 按当前 alpha 重绘所有层（访问器 setter 也会调它） */
+    public repaint (): void {
+        for (let i = 0; i < this._layers.length; i++) this._paint(this._layers[i]);
+    }
+
     /** 运行时调每层 alpha（验证"半透明 vs 不透明"是否真的改变填充成本） */
     public setAlpha (a: number): void {
-        const v = Number(a);
-        this.alpha = isFinite(v) ? Math.max(0.01, Math.min(1, v)) : 0.25;
-        for (let i = 0; i < this._layers.length; i++) this._paint(this._layers[i]);
-        console.log('[Stress2D][overdraw] alpha = ' + this.alpha.toFixed(2));
+        this.alpha = a;
+        console.log('[Stress2D][overdraw] alpha = ' + this._alpha.toFixed(2));
     }
 
     /** Canvas 尺寸变化时同步全屏尺寸（只改 UITransform，不重建节点） */
@@ -88,7 +107,7 @@ export class OverdrawWall extends Component {
         }
         this._active = target;
         console.log('[Stress2D][overdraw] ' + target + ' 层全屏半透明 Sprite（alpha='
-            + this.alpha.toFixed(2) + '，全屏 ' + this._areaW + 'x' + this._areaH + '）');
+            + this._alpha.toFixed(2) + '，全屏 ' + this._areaW + 'x' + this._areaH + '）');
     }
 
     private _makeLayer (idx: number): Node {
@@ -113,7 +132,7 @@ export class OverdrawWall extends Component {
         const sprite = node.getComponent(Sprite);
         if (!sprite) return;
         // 深色 + alpha：颜色不打断 2D 合批，叠 N 层仍是 N 次全屏光栅化
-        sprite.color = new Color(24, 32, 44, Math.round(this.alpha * 255));
+        sprite.color = new Color(24, 32, 44, Math.round(this._alpha * 255));
     }
 
     private _clampCount (n: number): number {

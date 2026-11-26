@@ -32,6 +32,12 @@ _backup/
 *.tmp
 
 #//////////////////////////
+# W3 probe artifacts (never commit)
+#//////////////////////////
+probe-shots/
+__pycache__/
+
+#//////////////////////////
 # Private keys / secrets
 #//////////////////////////
 tools/package-private-keys/
