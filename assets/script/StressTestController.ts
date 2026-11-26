@@ -58,6 +58,10 @@ export class StressTestController extends Component {
     @property({ tooltip: '用「基准档 + 降档阶梯 + onApply 回调」驱动降档（验证回调链路用），默认关' })
     public useTierLadder: boolean = false;
 
+    /** 运行时开关：让档位回调抛异常，验证「用户代码写错不会把温控搞死」。控制台改即可，不用重建 */
+    @property({ tooltip: '调试：让档位回调抛异常，验证异常隔离（运行时可改）' })
+    public throwInTierApply: boolean = false;
+
     @property({ tooltip: '是否把 CSV 结果写入手机文件' })
     public writeCsv: boolean = true;
 
@@ -427,6 +431,9 @@ export class StressTestController extends Component {
             console.warn('[StressTest] 立方体为 0，阶梯回调没有业务载体（先把 spawnCount 调大）');
         }
         const apply = (ctx: any, ratio: number): void => {
+            if (this.throwInTierApply) {
+                throw new Error('boom: 验证回调异常隔离');
+            }
             // 走 setSpawnCount 而不是直接 cubes.generate()：
             //   - 它会把 spawnCount 属性和滑块一起更新（面板/滑块不再停在旧值上）
             //   - 立方体数量 = 真实负载，getStatus / CSV 的 spawn_count 天然对得上
