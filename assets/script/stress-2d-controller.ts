@@ -123,11 +123,21 @@ export class Stress2DController extends Component {
         this._winStart = performance.now();
         this._panelTimer = 0;
 
-        (globalThis as any).stress2d = this;
-        // 与 3D 控制器同格式的命令入口：能访问全局时 stressCmd('scale:0.5')；
-        // 只能访问 storage 时（微信开发者工具控制台）用 __stress2dCmd / __stressCmd。
-        (globalThis as any).stressCmd = (c: string): any => this.execCommand(String(c || ''));
-        console.log('[Stress2D] 命令通道：stressCmd(\'scale:0.5\') 或 '
+        // 挂到全局供控制台调用。微信小游戏的全局对象是 GameGlobal，控制台里敲的名字由它承载；
+        // 只写 globalThis 时在 DevTools / 手机 vConsole 里常常看不到（stress2d is not defined）。
+        // 所以两个都写，并额外挂一份到 wx 上，作为最后的兜底入口。
+        const g: any = globalThis as any;
+        const gg: any = g.GameGlobal;
+        g.stress2d = this;
+        if (gg) gg.stress2d = this;
+        if (g.wx) g.wx.stress2d = this;
+
+        const cmdEntry = (c: string): any => this.execCommand(String(c || ''));
+        g.stressCmd = cmdEntry;
+        if (gg) gg.stressCmd = cmdEntry;
+        if (g.wx) g.wx.stressCmd = cmdEntry;
+
+        console.log('[Stress2D] 命令通道：stressCmd(\'scale:0.5\') 或 wx.stressCmd(\'scale:0.5\') 或 '
             + 'wx.setStorageSync(\'__stress2dCmd\', \'scale:0.5\')');
         console.log('  可用：scale:0.5 overdraw:16 sprites:600:8000 probe probegpu probecpu shots status csv reset');
         console.log('[Stress2D] 场景就绪：overdraw=' + this.overdraw() + '，sprites=' + this.sprites()
