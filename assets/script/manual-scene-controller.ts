@@ -48,12 +48,12 @@ export class ManualSceneController extends Component {
     }
 
     public onClickDown (): void {
-        this._step(-1);
+        this._step(1);
         this.refreshLabel();
     }
 
     public onClickUp (): void {
-        this._step(1);
+        this._step(-1);
         this.refreshLabel();
     }
 
@@ -75,6 +75,12 @@ export class ManualSceneController extends Component {
 
     public switchToAuto (): void {
         director.loadScene('scene_3d_auto');
+    }
+
+
+    /** 当前模式名：手动/自动场景的可靠标识（Scene.name 在运行时是空串） */
+    public sceneModeName (): string {
+        return 'manual';
     }
 
     public refreshLabel (): void {
@@ -105,8 +111,8 @@ export class ManualSceneController extends Component {
 
     private _onModeCommand (name: string, arg: string): any {
         switch (name) {
-            case 'down': return this._step(-1);
-            case 'up': return this._step(1);
+            case 'down': return this._step(1);
+            case 'up': return this._step(-1);
             case 'tier': {
                 // 无参数 = 读取当前档位（控制台排查用）；tier:N = 设置档位
                 if (arg === '') return this._thermal?.getTier?.() ?? -1;
@@ -115,6 +121,21 @@ export class ManualSceneController extends Component {
                 const ok = this._thermal?.setTier?.(n);
                 this.refreshLabel();
                 return ok;
+            }
+            case 'mode': return this.sceneModeName();
+            case 'probe': {
+                // 引擎探针：business 字段只有新引擎认得。会临时替换阶梯，结束后还原。
+                const th: any = this._thermal;
+                if (!th) return 'thermal 未就绪';
+                const before = (th.getDowngradeLadder?.() ?? []).length;
+                th.setDowngradeLadder([{ business: true, onApply: () => {} }], { frameRate: 60 });
+                const after = (th.getDowngradeLadder?.() ?? []).length;
+                installTierLadder(th);   // 还原本工程的阶梯
+                return {
+                    engine: after === 2 ? 'new (business 支持)' : 'old (business 被当未知字段丢弃)',
+                    ladderBefore: before,
+                    ladderAfterProbe: after,
+                };
             }
             case 'ladder': {
                 // 打印档位表：索引 0 = base，后面依次是降档阶梯
@@ -152,7 +173,7 @@ export class ManualSceneController extends Component {
     private _step (dir: number): boolean {
         const t = this._thermal;
         if (!t) return false;
-        const ok = dir < 0 ? t.stepDown() : t.stepUp();
+        const ok = dir > 0 ? t.stepDown() : t.stepUp();   // dir = 档位索引增量：+1 更深（降档）
         if (ok) return true;
 
         const cur = typeof t.getTier === 'function' ? Number(t.getTier()) : -1;

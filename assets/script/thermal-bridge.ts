@@ -184,7 +184,7 @@ export class ThermalBridge {
     public down (): boolean {
         const th = thermalApi();
         if (!th) return false;
-        const ok = th.stepDown() || this._stepByTier(th, -1);
+        const ok = th.stepDown() || this._stepByTier(th, 1);   // +1 = 更深一档（索引 +1）
         console.log('[StressTest] manual thermal down: ' + (ok ? 'ok' : 'floor')
             + '; level=' + THERMAL_LEVEL_NAMES[th.getLevel()]);
         return ok;
@@ -194,7 +194,7 @@ export class ThermalBridge {
     public up (): boolean {
         const th = thermalApi();
         if (!th) return false;
-        const ok = th.stepUp() || this._stepByTier(th, 1);
+        const ok = th.stepUp() || this._stepByTier(th, -1);  // -1 = 更浅一档（索引 -1）
         console.log('[StressTest] manual thermal up: ' + (ok ? 'ok' : 'top')
             + '; level=' + THERMAL_LEVEL_NAMES[th.getLevel()]);
         return ok;
