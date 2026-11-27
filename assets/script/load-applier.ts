@@ -37,6 +37,7 @@ export function installTierLadder (th: any): boolean {
         return false;
     }
     const ladder = TIER_PRESETS.slice(1).map((_p, i) => ({
+        business: true as const,   // 只改业务负载（立方体/热平面），不动引擎杠杆
         onApply: () => applyTierPreset(i + 1),
     }));
     const base = { onApply: () => applyTierPreset(0) };

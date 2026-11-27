@@ -647,7 +647,10 @@ export class LoadRig extends Component {
         console.log('[StressTest] exec: ' + raw);
 
         switch (name) {
-            case 'scene': return director.getScene()?.name;
+            case 'scene': {
+                const s: any = director.getScene();
+                return s ? (s._name || s.name || '(unnamed)') : '(none)';
+            }
             case 'reload': return this.reloadScene(arg);
             case 'status': return this.getStatus();
             case 'print': return this.printCsv(arg ? num : 10);
