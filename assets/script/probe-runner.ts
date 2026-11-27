@@ -667,8 +667,8 @@ export class ProbeRunner {
     // ==================== 前置自检 / 调度 / 中止 ====================
 
     private _precheck (): boolean {
-        if (this._ctrl.enableThermalControl) {
-            this._abort('enableThermalControl=true：温控会和探针抢 shadingScale，先关掉');
+        if (this._ctrl.modeEnabled) {
+            this._abort('modeEnabled=true：温控会和探针抢 shadingScale，先关掉');
             return false;
         }
         const low = Number(this._ctrl.lowScale);

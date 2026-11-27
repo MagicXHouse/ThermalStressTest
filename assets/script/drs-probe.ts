@@ -2,7 +2,7 @@ import { director } from 'cc';
 
 /**
  * DRS（动态分辨率）A/B 循环：每 N 秒在 1.00 与 drsLowScale 之间切一次，并打印**上一档**的实测 fps。
- * 从 StressTestController 里拆出来的，行为与拆分前逐字一致。
+ * 从 LoadRig 里拆出来的，行为与拆分前逐字一致。
  *
  * 定时用的是控制器的 Component.schedule/unschedule（本类只持有 ctrl 引用）。
  */
@@ -41,8 +41,8 @@ export class DrsProbe {
         }
         console.log('[StressTest] 注：FSR 跟随实际 shadingScale 自动生效（降档就升采样）；'
             + '要做"纯降分辨率"的干净 A/B，先 thermal.setFsrEnabled(false)');
-        if (this._ctrl.enableThermalControl) {
-            console.warn('[StressTest] 温控也会写 shadingScale，会和这个循环抢；做 A/B 时请把 enableThermalControl 关掉');
+        if (this._ctrl.modeEnabled) {
+            console.warn('[StressTest] 温控也会写 shadingScale，会和这个循环抢；做 A/B 时请把 modeEnabled 关掉');
         }
     }
 

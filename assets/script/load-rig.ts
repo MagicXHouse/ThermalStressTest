@@ -1,12 +1,11 @@
 import {
     _decorator, Component, Node, Prefab, profiler, Enum,
     Label, Camera,
-    director, game, thermal, cclegacy,
+    director, game, cclegacy,
 } from 'cc';
 import { SliderBinder } from './SliderBinder';
 import { CsvRecorder } from './csv-recorder';
 import { HeatPlaneRig, TintMode } from './heat-plane';
-import { ThermalBridge, DowngradeOrder } from './thermal-bridge';
 import { DrsProbe } from './drs-probe';
 import { CopyCsvButton } from './copy-csv-button';
 import { StatusPanel } from './status-panel';
@@ -37,30 +36,23 @@ const { ccclass, property } = _decorator;
  * ── 常用控制台入口（运行时挂在 globalThis.stressTest 上）────────────────────
  *   GPU: setHeatPlaneCount(0~16) / setPlaneCoverage(0.05~1)
  *   CPU: setSpawnCount(n) / setCpuWork(0~2000) / setPerCubeBaseOps(n)
- *   DRS: setScale(1|0.85|0.7) / thermalOn() / thermalOff() / thermalDown() / thermalUp()
+ *   DRS: setScale(1|0.85|0.7)
  *   数据: exportCsv() / printCsv(n) / getStatus() / logStatus() / tintInfo()
  */
 
-@ccclass('StressTestController')
-export class StressTestController extends Component {
+@ccclass('LoadRig')
+export class LoadRig extends Component {
 
     // ==================== 通用开关 ====================
 
     @property({ tooltip: '代码温控开关：勾选=开温控，不勾=关温控（构建两个包做 A/B 对比）' })
-    public enableThermalControl: boolean = false;
+    public modeEnabled: boolean = false;
 
     @property({ tooltip: '分辨率温控开关：勾选=允许降分辨率。GPU 负载实验（只开平面）用这个' })
-    public enableScaleControl: boolean = true;
+    public enableScale: boolean = true;
 
     @property({ tooltip: '帧率温控开关：勾选=允许降帧率。CPU 负载实验（只开立方体）用这个' })
-    public enableFrameRateControl: boolean = true;
-
-    @property({ tooltip: '用「基准档 + 降档阶梯 + onApply 回调」驱动降档（验证回调链路用），默认关' })
-    public useTierLadder: boolean = false;
-
-    /** 运行时开关：让档位回调抛异常，验证「用户代码写错不会把温控搞死」。控制台改即可，不用重建 */
-    @property({ tooltip: '调试：让档位回调抛异常，验证异常隔离（运行时可改）' })
-    public throwInTierApply: boolean = false;
+    public enableFrameRate: boolean = true;
 
     @property({ tooltip: '是否把 CSV 结果写入手机文件' })
     public writeCsv: boolean = true;
@@ -115,52 +107,6 @@ export class StressTestController extends Component {
 
     @property({ type: Label, tooltip: '（可选）屏幕上的档位显示：挂一个 Label，会实时显示 shadingScale 和 fps，一眼看出当前哪一档' })
     public drsLabel: Label | null = null;
-
-    // ==================== 温控参数 ====================
-
-    @property({ tooltip: '降档后允许的最低帧率。设成 60 = 钉住帧率（只让温控降分辨率）；45/40 这类非整数因子会被引擎回落到 30' })
-    public thermalMinFrameRate: number = 30;
-
-    @property({ tooltip: '降档触发阈值(%)：60fps 目标下 10% ⇒ 实测低于 54.5fps 才降档' })
-    public thermalTriggerPercent: number = 10;
-
-    @property({ tooltip: '分辨率档位梯度（逗号分隔，降序）。填 "0.7" = 只有 1.00→0.70 两档；留空 = 引擎默认三档 1.00/0.85/0.70' })
-    public thermalScaleTiersText: string = '';
-
-    @property({ tooltip: '分辨率地板：档位为 1.00 / 0.85 / 本值（默认三档 1.00 / 0.85 / 0.70）' })
-    public thermalMinScale: number = 0.7;
-
-    @property({ tooltip: '温控预热时长（秒），会传给 thermal.warmupSeconds；同时作为"延后开始采样"的时长，避免预热期污染 baseline' })
-    public thermalWarmupSeconds: number = 20;
-
-    /**
-     * 采样开始后 N 秒，自动执行一次降档（0 = 关闭）。
-     *
-     * 用途：`先限帧、再降画质`（GBFR）这类实验要在"第 10 分钟"手动敲 `s('down')`，
-     * 但鸿蒙上扫码重进游戏后微信开发者工具的命令通道会断，敲不了命令。
-     * 把它设成 600，就等于在采样第 600 秒自动点一次降档。
-     *
-     * 默认 0 = 完全不生效，对现有轮次零影响。
-     */
-    @property({ tooltip: '采样开始后 N 秒自动执行一次降档（0 = 关闭）。用于无法手动敲命令的场合（如鸿蒙扫码后命令通道断开）' })
-    public autoDownAtSeconds: number = 0;
-
-    @property({ tooltip: '降分辨率时是否开 FSR 升采样。关掉 = 纯降采样（更清晰度差但更省 GPU）；真机上若 FSR 开销盖过降采样收益，勾掉它' })
-    public enableFsr: boolean = true;
-
-    // ---- 试探式自动升档 ----
-
-    @property({ tooltip: '是否启用试探式自动升档；false = 只降不升' })
-    public enableAutoUpgrade: boolean = false;
-
-    @property({ tooltip: '降档后到第一次自动试探升档的静默期（秒）' })
-    public probeIntervalSeconds: number = 60;
-
-    @property({ tooltip: '升档后观察多久判定成败（秒）；成功则立即继续下一档' })
-    public recoveryProbeSeconds: number = 15;
-
-    @property({ type: Enum(DowngradeOrder), tooltip: '降档顺序：ScaleFirst=先降分辨率（默认）/ FrameRateFirst=先降帧率（2D/UI 主导的游戏）' })
-    public downgradeOrder: DowngradeOrder = DowngradeOrder.ScaleFirst;
 
     // ==================== 场景 B：CPU 负载（立方体，数量 0 时完全不影响场景 A） ====================
 
@@ -226,8 +172,10 @@ export class StressTestController extends Component {
     /** 场景 A 的平面负载装置（实现见 heat-plane.ts） */
     private planes!: HeatPlaneRig;
 
-    /** 引擎 thermal 的接线层（实现见 thermal-bridge.ts） */
-    private thermalBridge!: ThermalBridge;
+    /** 场景控制器注册的命令处理器（down/up/on/off/diag 等） */
+    private _modeCommands: ((name: string, arg: string) => any) | null = null;
+    /** 当前模式控制器是否已把 thermal enable 起来（CSV A/B 标签用） */
+    public modeActive = false;
     /** 场景 B 的立方体（实现见 cpu-cubes.ts） */
     private cubes!: CpuCubes;
 
@@ -259,7 +207,6 @@ export class StressTestController extends Component {
 
         this.csv = new CsvRecorder(this);
         this.planes = new HeatPlaneRig(this);
-        this.thermalBridge = new ThermalBridge(this);
         this.drs = new DrsProbe(this);
         this.cubes = new CpuCubes(this);
         this.csv.onRow = () => this._updateDrsLabel();
@@ -293,12 +240,12 @@ export class StressTestController extends Component {
      * @returns 是否发生了冲突并已处置
      */
     private _resolveDrsConflict(): boolean {
-        if (!this.enableThermalControl || !this.autoToggleDrs) return false;
+        if (!this.modeEnabled || !this.autoToggleDrs) return false;
         this.autoToggleDrs = false;
         this._drsConflictResolved = true;
-        console.error('[StressTest] 配置冲突：enableThermalControl 与 autoToggleDrs 同时为 true，'
+        console.error('[StressTest] 配置冲突：modeEnabled 与 autoToggleDrs 同时为 true，'
             + '两者都会写 pipeline.shadingScale（温控自己记账，不知道外部改过它）。'
-            + '已按「温控优先」自动关闭 DRS；要做 DRS 的 A/B 对比，请把 enableThermalControl 关掉后重启。');
+            + '已按「温控优先」自动关闭 DRS；要做 DRS 的 A/B 对比，请把 modeEnabled 关掉后重启。');
         return true;
     }
 
@@ -328,58 +275,14 @@ export class StressTestController extends Component {
         this.applyLoad();
         if (this.planes.count > 0) this.diagPlane();   // 只在启动时打一次，拖滑块不会刷屏
 
-        // FSR 材质必须先就绪，否则第一次降分辨率会"糊着降"（没有升采样）
-        this.thermalBridge.initFsr(() => {
-            if (this.enableThermalControl) {
-                // 顺序很重要：先 enable() 建出控制器，再设杠杆。
-                // 反过来的话 applyLeverSwitches() 只写进 config，随后的 enable(cfg) 会覆盖它。
-                this.thermalOn();
-                this.applyLeverSwitches();
-                // 必须在 thermalOn() 之后：enable 之前设的阶梯会变成 pending，
-                // stepDown() 走旧的逐杠杆路径，onApply 一次都不会触发。
-                if (this.useTierLadder) this.installTierLadder();
-            } else {
-                console.log('[StressTest] thermal OFF (enableThermalControl = false)');
-                console.log('[StressTest] 温控关：分辨率/帧率杠杆都不会生效（状态面板显示为「—」）');
-            }
-
-            const beginSampling = () => {
-                // 采样与温控状态同生命周期：到这里温控才真正就绪
-                this.setKeepScreenOn(true);
-                this.csv.start();
-                if (this.writeCsv) {
-                    this.csv.cleanOld();
-                    this.schedule(() => this.csv.autoExport(), 60);
-                }
-                // A/B 验证：每 N 秒切一次 DRS（默认开，验收长测时关掉）
-                if (this.autoToggleDrs) this.startDrsToggle();
-
-                // 定时自动降档（默认 0 = 关闭）：给"无法手动敲命令"的场合用，例如鸿蒙扫码后命令通道断开。
-                if (this.autoDownAtSeconds > 0) {
-                    console.log('[StressTest] 已安排 t=' + this.autoDownAtSeconds + 's 自动降档一次');
-                    this.scheduleOnce(() => {
-                        const ok = this.thermalDown();
-                        const st: any = this.getStatus();
-                        console.log('[StressTest][AUTODOWN] t=' + this.autoDownAtSeconds + 's down → ' + (ok ? 'success' : 'failed')
-                            + ' | shadingScale=' + st.shadingScale + ' thermalScale=' + st.thermalScale
-                            + ' rate=' + st.frameRate + ' level=' + st.thermalLevel);
-                        this._log('[AUTODOWN] t=' + this.autoDownAtSeconds + 's down=' + (ok ? 'ok' : 'fail')
-                            + ' shadingScale=' + st.shadingScale + ' thermalScale=' + st.thermalScale
-                            + ' rate=' + st.frameRate + ' level=' + st.thermalLevel);
-                    }, this.autoDownAtSeconds);
-                }
-            };
-
-            if (this.enableThermalControl && this.thermalWarmupSeconds > 0) {
-                // 温控有预热期（thermal.warmupSeconds），这期间不会做任何动作。
-                // 把这段排除在 CSV 之外，否则"已开温控但未动作"的前 N 秒会混进"温控开启"组的 baseline。
-                console.log('[StressTest] 温控预热 ' + this.thermalWarmupSeconds
-                    + 's 后才开始采样（预热期不计入 CSV）');
-                this.scheduleOnce(beginSampling, this.thermalWarmupSeconds);
-            } else {
-                beginSampling();
-            }
-        });
+        // 热控生命周期在场景控制器/thermal-setup；LoadRig 只负责采样、CSV、探针。
+        this.setKeepScreenOn(true);
+        this.csv.start();
+        if (this.writeCsv) {
+            this.csv.cleanOld();
+            this.schedule(() => this.csv.autoExport(), 60);
+        }
+        if (this.autoToggleDrs) this.drs.start();
 
         (globalThis as any).stressTest = this;
         // web 控制台更短的入口：stressCmd('scale:0.7')
@@ -387,8 +290,9 @@ export class StressTestController extends Component {
         console.log('[StressTest] attached to globalThis.stressTest（web 也可以用 stressCmd(\'scale:0.7\')）');
         console.log('  A/GPU: setHeatPlaneCount(1~8) 改叠层数 | setPlaneCoverage(0~1) 改单层面积');
         console.log('  B/CPU: setSpawnCount(n) | setCpuWork(0~2000) | setPerCubeBaseOps(n)');
-        console.log('  drs  : startDrsToggle() | stopDrsToggle() | setScale(1|0.85|0.7) | thermalOn() | thermalOff()');
-        console.log('  diag : diagFsr() | diagPlane() | getStatus() | logStatus() | exportCsv() | printCsv(n)');
+        console.log('  tier : down() | up() | tier (读档位) | tier:N (设档位) | ladder | state | scene');
+        console.log('  ctrl : thermalOn() | thermalOff() | pause() | resume() | setScale(1|0.85|0.7)');
+        console.log('  diag : diagPlane() | getStatus() | logStatus() | exportCsv() | printCsv(n)');
         console.log('  命令通道（控制台看不到 stressTest 时用这个）:');
         console.log('    微信: wx.setStorageSync(\'__stressCmd\', \'down\')');
         console.log('    web : localStorage.setItem(\'__stressCmd\', \'down\')  或直接 stressCmd(\'down\')');
@@ -396,69 +300,6 @@ export class StressTestController extends Component {
         // 真机拿不到 performance.memory，只剩"内存告警"这个弱信号（level 5/10/15）。
         // 长测里如果频繁告警，说明内存在涨 —— 作为 J-03 的真机旁证。
         this._hookMemoryWarning();
-    }
-
-    /**
-     * 按面板勾选设置温控杠杆（分辨率 / 帧率）。
-     * 两个都关没有意义 —— 强制打开分辨率温控并告警，避免"温控开着但什么都不降"。
-     */
-    private applyLeverSwitches(): void {
-        let scale = this.enableScaleControl !== false;
-        const fps = this.enableFrameRateControl !== false;
-        if (!scale && !fps) {
-            console.warn('[StressTest] 分辨率温控与帧率温控都关掉了没有意义，已强制打开分辨率温控');
-            this.enableScaleControl = true;
-            scale = true;
-        }
-        const scope = scale && fps ? 'both' : (scale ? 'scale' : 'frameRate');
-        this.thermalBridge.setLeverScope(scope);
-        console.log('[StressTest] 温控杠杆：分辨率=' + (scale ? '开' : '关')
-            + '、帧率=' + (fps ? '开' : '关') + '（' + scope + '）');
-    }
-
-    /**
-     * 装一条 3 档阶梯，每档的 onApply 改业务负载（直接改立方体数量）。
-     *
-     * 这是**回调链路的验证载体**，不是产品逻辑：
-     *   - 把"业务负载"做成肉眼可见（立方体变少）
-     *   - 每次回调打一行固定格式的日志，方便和真机日志 / CSV 对齐
-     *
-     * 顺序要求在 thermalOn() 之后（见调用处注释）。
-     */
-    private installTierLadder(): void {
-        const total = this.cubes.count;
-        if (total <= 0) {
-            console.warn('[StressTest] 立方体为 0，阶梯回调没有业务载体（先把 spawnCount 调大）');
-        }
-        const apply = (ctx: any, ratio: number): void => {
-            if (this.throwInTierApply) {
-                throw new Error('boom: 验证回调异常隔离');
-            }
-            // 走 setSpawnCount 而不是直接 cubes.generate()：
-            //   - 它会把 spawnCount 属性和滑块一起更新（面板/滑块不再停在旧值上）
-            //   - 立方体数量 = 真实负载，getStatus / CSV 的 spawn_count 天然对得上
-            // 代价：这一帧要销毁+重建节点，ft_max 会出现一个尖峰（真机上更明显）。
-            const n = Math.round(total * ratio);
-            // 数量没变就不重建：启动时 base 档会立刻回调一次，此时已经是 1300 了，
-            // 重建等于白白卡一帧。
-            if (this.cubes.count !== n) {
-                this.setSpawnCount(n);
-            }
-            console.log('[TIER] onApply idx=' + ctx.index + ' prev=' + ctx.previous
-                + ' reason=' + ctx.reason + ' cubes=' + this.cubes.count);
-            this._log('[TIER] idx=' + ctx.index + ' prev=' + ctx.previous
-                + ' reason=' + ctx.reason + ' cubes=' + this.cubes.count);
-        };
-        const ok = this.thermalBridge.setLadder([
-            { scale: 0.85, onApply: (ctx: any) => apply(ctx, 0.6) },
-            { frameRate: 30, scale: 0.70, onApply: (ctx: any) => apply(ctx, 0.3) },
-        ], {
-            frameRate: 60,
-            scale: 1.0,
-            onApply: (ctx: any) => apply(ctx, 1.0),
-        });
-        console.log('[StressTest] 阶梯安装 ' + (ok ? '成功' : '失败')
-            + '；档数=' + this.thermalBridge.ladderLength() + '；当前档=' + this.thermalBridge.getTier());
     }
 
     /** 内存告警计数（真机 J-03 的旁证） */
@@ -494,41 +335,19 @@ export class StressTestController extends Component {
         });
     }
 
-    /**
-     * 负载类型与杠杆范围不匹配时提示（**不自动改**——A/B 实验的条件必须显式固定）。
-     * 只开平面 = GPU 瓶颈 → 降分辨率有效；只开立方体 = CPU 瓶颈 → 降帧率有效。
-     */
-    private _leverHint(): void {
-        if (!this.thermalBridge.isActive()) return;
-        const gpu = this.planes.count;
-        const cpu = this.cubes.count;
-        const scope = this.thermalBridge.leverScope();
-        if (gpu > 0 && cpu > 0) {
-            console.warn('[StressTest] 当前是混合负载（GPU + CPU 同时开）：两个杠杆会一起动，A/B 结论会互相掩盖；'
-                + '正式实验请只开一种负载');
-            return;
-        }
-        if (cpu > 0 && gpu === 0 && scope !== 'frameRate') {
-            console.warn('[StressTest] CPU 负载场景建议「只降帧率」（lever:frameRate），当前=' + scope);
-        }
-        if (gpu > 0 && cpu === 0 && scope !== 'scale') {
-            console.warn('[StressTest] GPU 负载场景建议「只降分辨率」（lever:scale），当前=' + scope);
-        }
-    }
-
     private _hookMemoryWarning(): void {
         const g: any = typeof globalThis !== 'undefined' ? globalThis : {};
         const wx = g.wx;
         if (!wx || typeof wx.onMemoryWarning !== 'function') return;
-        if (StressTestController._memWarnHooked) return;
-        StressTestController._memWarnHooked = true;
+        if (LoadRig._memWarnHooked) return;
+        LoadRig._memWarnHooked = true;
         try {
             wx.onMemoryWarning((res: any) => {
                 const cur: any = g.stressTest;
                 if (cur && typeof cur._onMemoryWarning === 'function') cur._onMemoryWarning(res);
             });
         } catch (e) {
-            StressTestController._memWarnHooked = false;
+            LoadRig._memWarnHooked = false;
             console.warn('[StressTest] wx.onMemoryWarning 注册失败');
         }
     }
@@ -628,9 +447,6 @@ export class StressTestController extends Component {
     /** 平面自检：在不在视野、有没有网格、材质对不对 */
     public diagPlane(): boolean { return this.planes.diag(); }
 
-    /** 诊断 FSR 链路 */
-    public diagFsr() { return this.thermalBridge.diagFsr(); }
-
     /** GPU 负载滑块：叠加层数 0~8（不改平面大小） */
     public setHeatPlaneCount(count: number): void { this.planes.setCount(count); }
 
@@ -684,14 +500,6 @@ export class StressTestController extends Component {
      * 否则会出现"值变了但 RT 尺寸没变"。
      */
     public setScale(scale: number) {
-        // 温控**当前真的开着**时手动改 scale：ScaleAction 自己记账（_currentScale），感知不到这次改动，
-        // 它下一次升降档会基于旧值算档位，可能把 0.70 写回 0.85（反而升了分辨率）。所以要告警。
-        // 注意判"实际状态"而不是面板开关：面板 enableThermalControl=true 但已经 thermalOff() 的情况下
-        // 手动改 scale 是安全的，不该告警（之前就是这样误报的）。
-        if (this.thermalBridge.isActive()) {
-            console.warn('[StressTest] 注意：温控当前是开启状态，这次手动 setScale 会被它下一次升降档覆盖'
-                + '（ScaleAction 不知道外部改过）。要做干净的手动测试请先 thermalOff()。');
-        }
         const root: any = (director as any).root;
         const pipeline = root?.pipeline;
         if (pipeline) {
@@ -699,8 +507,7 @@ export class StressTestController extends Component {
         }
         cclegacy.rendering?.forceResizeAllWindows?.();
         console.log('[StressTest] shadingScale = ' + scale.toFixed(2)
-            + ' (readback ' + (pipeline ? pipeline.shadingScale.toFixed(2) : 'N/A')
-            + '), FSR=' + (this.thermalBridge.fsrReady ? 'READY' : 'PENDING'));
+            + ' (readback ' + (pipeline ? pipeline.shadingScale.toFixed(2) : 'N/A') + ')');
         this._updateDrsLabel();
     }
 
@@ -713,36 +520,8 @@ export class StressTestController extends Component {
 
     // ==================== DRS 自动切换 —— 实现见 drs-probe.ts ====================
 
-    /** 启动"每 N 秒切一次 DRS"的 A/B 循环 */
-    /** 启动"每 N 秒切一次 DRS"的 A/B 循环。温控开启时拒绝执行（两者会互相覆盖 shadingScale） */
-    public startDrsToggle(): void {
-        if (this.enableThermalControl) {
-            console.error('[StressTest] 拒绝启动 DRS：温控正在接管 shadingScale，两者会互相覆盖（温控不知道外部改过它）。'
-                + '先关掉 enableThermalControl 或调用 thermalOff() 再启动。');
-            return;
-        }
-        this.drs.start();
-    }
-
-    /** 停止 DRS 循环，并把分辨率还原到 1.0 */
-    public stopDrsToggle(): void { this.drs.stop(); }
-
     /** 屏幕上的档位显示（CSV 每出一行 / setScale 后刷新） */
     private _updateDrsLabel(): void { this.drs.updateLabel(); }
-
-    // ==================== 温控 / FSR —— 实现见 thermal-bridge.ts ====================
-
-    /** 开启温控 */
-    public thermalOn() { this.thermalBridge.on(); }
-
-    /** 关闭温控，帧率/分辨率还原 */
-    public thermalOff() { this.thermalBridge.off(); }
-
-    /** 暂停采样与判定（加载期用）；resume 后会重新预热 */
-    public thermalPause(): void { this.thermalBridge.pause(); }
-
-    /** 恢复采样与判定（重新预热） */
-    public thermalResume(): void { this.thermalBridge.resume(); }
 
     /**
      * 重载当前场景（或指定场景），用来验证"换场景后 FSR 缓存失效"（G-05）。
@@ -767,28 +546,6 @@ export class StressTestController extends Component {
         }, 0.1);
     }
 
-    /** 手动降一档（走 ScaleAction 优先） */
-    public thermalDown(): boolean { return this.thermalBridge.down(); }
-
-    /** 手动升一档 */
-    public thermalUp(): boolean { return this.thermalBridge.up(); }
-
-    /** 读当前温控档位 */
-    public thermalLevel(): number { return this.thermalBridge.level(); }
-
-    /** 运行时改降档阈值（%），真机上调"多容易触发降档"，不用重新构建 */
-    public setTriggerPercent(percent: number): void { this.thermalBridge.setTriggerPercent(percent); }
-
-    /**
-     * 运行时开关 FSR（不重新构建、不改变当前 shadingScale）。
-     * 同档位 A/B：`thermalDown()` 到 0.85 → 记一段 → `setFsrEnabled(false)` → 再记一段，
-     * 两段 ft_avg 的差就是 FSR 在该档的净开销。
-     */
-    public setFsrEnabled(enabled: boolean): void { this.thermalBridge.setFsrEnabled(enabled); }
-
-    /** 运行时改 FSR 阈值（`shadingScale <= minScale` 才开），验证 0.85 档纯降采样是否更划算 */
-    public setFsrMinScale(minScale: number): void { this.thermalBridge.setFsrMinScale(minScale); }
-
     /**
      * 立方体自转速度（度/秒）。`s('rot:0')` 让它停住 —— **截图对比画质时用**，
      * 画面静止才好同机位对比。**不影响负载**：`animate()` 里的浮点计算照跑，只是不转。
@@ -808,14 +565,10 @@ export class StressTestController extends Component {
         return this.orbitSpeed;
     }
 
-    /**
-     * 运行时切换降档顺序（`'scale-first'` / `'frameRate-first'`，也接受面板枚举 0/1），不需要重新构建。
-     * 只影响之后的降档；已经降过的档不会回滚。
-     */
-    public setDowngradeOrder(order: string | number): void { this.thermalBridge.setDowngradeOrder(order); }
-
-    /** 引擎 thermal 门面（调试逃生口，可调 setFsrMaterial / getState 等未包装的 API） */
-    public getThermal(): any { return this.thermalBridge.api(); }
+    /** 场景控制器注册 down/up/tier/on/off/pause/resume/diag 等模式命令。 */
+    public registerModeCommands (fn: (name: string, arg: string) => any): void {
+        this._modeCommands = fn;
+    }
 
     // ==================== 外部命令通道（微信各上下文都能驱动） ====================
     //
@@ -824,7 +577,6 @@ export class StressTestController extends Component {
     // 但 **Storage 是同一小游戏实例共享的**，所以给它一条命令通道：
     //     游戏每 0.5s 读一次 __stressCmd，执行后清空
     //     控制台（任意上下文，只要有 wx）：
-    //         wx.setStorageSync('__stressCmd', 'down')
     //         wx.setStorageSync('__stressCmd', 'spawn:1500')
     // 命令语法：`名字` 或 `名字:参数`，见 execCommand()。
 
@@ -849,11 +601,11 @@ export class StressTestController extends Component {
         let cmd = '';
         try {
             if (wxApi && typeof wxApi.getStorageSync === 'function') {
-                cmd = String(wxApi.getStorageSync(StressTestController.CMD_KEY) || '');
-                if (cmd) wxApi.removeStorageSync(StressTestController.CMD_KEY);
+                cmd = String(wxApi.getStorageSync(LoadRig.CMD_KEY) || '');
+                if (cmd) wxApi.removeStorageSync(LoadRig.CMD_KEY);
             } else if (ls && typeof ls.getItem === 'function') {
-                cmd = String(ls.getItem(StressTestController.CMD_KEY) || '');
-                if (cmd) ls.removeItem(StressTestController.CMD_KEY);
+                cmd = String(ls.getItem(LoadRig.CMD_KEY) || '');
+                if (cmd) ls.removeItem(LoadRig.CMD_KEY);
             }
         } catch (e) {
             return;
@@ -862,7 +614,7 @@ export class StressTestController extends Component {
 
         try {
             const result = this.execCommand(cmd);
-            // 命令的返回值对排查很有用（status/level/down 的 true|false），直接在日志里回显
+            // 命令的返回值对排查很有用（status / spawn 的返回值），直接在日志里回显
             if (result !== undefined) {
                 let text: string;
                 try {
@@ -880,10 +632,9 @@ export class StressTestController extends Component {
     /**
      * 执行一条命令（也可以直接在能访问 stressTest 的地方调）。
      * 支持：
-     *   down / up / on / off / status / print / level
+     *   on / off / pause / resume / status / print
      *   spawn:1500     planes:4          scale:0.7        fps:30
-     *   trigger:30     order:frameRate-first               fsr:off
-     *   fsrmin:0.7     cpu:1000          base:4000
+     *   cpu:1000       base:4000
      */
     public execCommand(cmd: string): any {
         const raw = String(cmd || '').trim();
@@ -896,12 +647,7 @@ export class StressTestController extends Component {
         console.log('[StressTest] exec: ' + raw);
 
         switch (name) {
-            case 'down': case 'thermalDown': return this.thermalDown();
-            case 'up': case 'thermalUp': return this.thermalUp();
-            case 'on': case 'thermalOn': return this.thermalOn();
-            case 'off': case 'thermalOff': return this.thermalOff();
-            case 'pause': return this.thermalPause();
-            case 'resume': return this.thermalResume();
+            case 'scene': return director.getScene()?.name;
             case 'reload': return this.reloadScene(arg);
             case 'status': return this.getStatus();
             case 'print': return this.printCsv(arg ? num : 10);
@@ -912,38 +658,24 @@ export class StressTestController extends Component {
             case 'copypage': return this.copyCsvPage(num);
             case 'csvpages': return this.csv.pageInfo();
             case 'clean': return this.cleanOldCsv();
-            case 'level': return this.thermalLevel();
-            case 'spawn': case 'cubes': this.setSpawnCount(num); return this._leverHint();
-            case 'planes': this.setHeatPlaneCount(num); return this._leverHint();
+            case 'spawn': case 'cubes': this.setSpawnCount(num); return this.cubes.count;
+            case 'planes': this.setHeatPlaneCount(num); return this.planes.count;
             case 'scale': return this.setScale(num);
             case 'fps': return this.setFps(num);
-            case 'trigger': return this.setTriggerPercent(num);
             case 'cpu': return this.setCpuWork(num);
             case 'base': return this.setPerCubeBaseOps(num);
-            case 'order': return this.setDowngradeOrder(arg);
-            case 'tiers': return this.applyTiers(arg, true);
-            case 'ftiers': return this.applyTiers(arg, false);
-            case 'uporder': {
-                const v = arg === 'scale' ? 'scale-first' : arg === 'frame' || arg === 'frameRate' ? 'frameRate-first' : 'auto';
-                this.thermalBridge.setUpgradeOrder(v);
-                return v;
-            }
-            case 'upgrade': return this.thermalBridge.setAutoUpgrade(arg !== 'off' && arg !== '0' && arg !== 'false');
-            case 'lever':
-                this.thermalBridge.setLeverScope(arg || 'both');
-                this._leverHint();
-                return this.thermalBridge.leverScope();
-            case 'fsr': return this.setFsrEnabled(arg !== 'off' && arg !== '0' && arg !== 'false');
-            case 'fsrmin': return this.setFsrMinScale(num);
             case 'rot': case 'spin': return this.setRotationSpeed(num);
             case 'orbit': return this.setOrbitSpeed(num);
-            case 'diag': return this.diagFsr();
             case 'diagplane': return this.diagPlane();
             case 'log': return this.logStatus();
             default:
+                if (this._modeCommands) {
+                    const r = this._modeCommands(name, arg);
+                    if (r !== undefined) return r;
+                }
                 console.warn('[StressTest] 未知命令: ' + raw
-                    + '；可用：down/up/on/off/status/print/level/diag/diagplane/log, '
-                    + 'spawn:/planes:/scale:/fps:/trigger:/cpu:/base:/order:/fsr:/fsrmin:/rot:/orbit:');
+                    + '；可用：on/off/pause/resume/status/print/diag/diagplane/log, '
+                    + 'down/up/tier/ladder/state/scene/spawn:/planes:/scale:/fps:/cpu:/base:/rot:/orbit:');
         }
     }
 
@@ -962,9 +694,6 @@ export class StressTestController extends Component {
     /** 返回一份状态快照（不打印），给外部脚本/日志用 */
     public getStatus() {
         const pipeline = (director as any).root?.pipeline;
-        // thermal 可能被功能裁剪掉（cc.thermal === undefined），这里不能直接调 getState()
-        const th: any = thermal as any;
-        const state = th ? th.getState() : { level: -1, shadingScale: 1, frameRate: 0, enabled: false };
         return {
             mode: this.cubes.count > 0 ? 'B/CPU' : 'A/GPU',
             heatPlanes: this.planes.count,
@@ -997,23 +726,13 @@ export class StressTestController extends Component {
             fps: Number(this.csv.lastFps.toFixed(1)),
             frameRate: game.frameRate,
             shadingScale: pipeline ? Number(pipeline.shadingScale.toFixed(2)) : 'N/A',
-            thermalLevel: state.level,
-            thermalScale: Number(state.shadingScale),
             sampling: this.csv.sampling,
             csvRows: this.csv.rowCount,
             /** 采样期间被丢弃的"长间隔"个数（切后台/断点）；S-04 判据用 */
             csvGaps: this.csv.gaps,
-            thermalOn: this.enableThermalControl,
-            /** 当前档位索引（0 = base；-1 = 阶梯不可用） */
-            tier: this.thermalBridge.getTier(),
-            /** 运行时的实际状态（thermalOff 之后为 false，与面板开关无关） */
-            thermalActive: this.thermalBridge.isActive(),
+            modeActive: this.modeActive,
             /** 内存告警累计次数（真机 J-03 旁证；devtools 里一般是 0） */
             memWarnings: this._memWarnings,
-            /** 当前杠杆范围：只降分辨率 / 只降帧率 / 两个都开 */
-            leverScope: this.thermalBridge.leverScope(),
-            /** 当前降档顺序（面板值；运行时 setDowngradeOrder 会同步它） */
-            downgradeOrder: this.downgradeOrder === DowngradeOrder.FrameRateFirst ? 'frameRate-first' : 'scale-first',
             drsAutoToggle: this.autoToggleDrs,
             /** 启动时是否因"温控 + DRS 同时开"而强制关掉了 DRS：为 true 说明这组数据里没有 DRS 行为 */
             drsConflict: this._drsConflictResolved,
@@ -1031,11 +750,6 @@ export class StressTestController extends Component {
     /** 把已采集的 CSV 打到控制台，lastN=0 表示全部 */
     public printCsv(lastN: number = 0) { this.csv.printCsv(lastN); }
 
-    /** 运行时温控是否真的开着（与面板开关无关） */
-    public isThermalActive(): boolean { return this.thermalBridge.isActive(); }
-
-    /** 本轮是否真的 enable 成功过（用于 A/B 导出标签：true = B 组） */
-    public hasThermalEverBeenActive(): boolean { return this.thermalBridge.hasEverBeenActive(); }
 
     /** 写入小游戏沙箱；非微信环境只打日志。返回文件名（失败为 null） */
     public exportCsv(): string | null { return this.csv.exportCsv(); }
@@ -1058,30 +772,6 @@ export class StressTestController extends Component {
         const n = Number(arg);
         if (arg && Number.isFinite(n) && n > 0) return this.csv.copyCsv(n);
         return this.csv.copyCsv(0);
-    }
-
-    /**
-     * 运行时替换档位梯度（命令 tiers:0.85,0.7 / ftiers:60,40,30）。
-     * 护栏：本轮已采样时只警告不阻止（开发者说了算），但必须知道这轮数据已不可比。
-     */
-    private applyTiers (arg: string, isScale: boolean): any {
-        const tiers = String(arg || '')
-            .split(/[,\s]+/)
-            .map((s) => Number(s))
-            .filter((v) => Number.isFinite(v) && v > 0)
-            .sort((a, b) => b - a);
-        if (!tiers.length) {
-            console.warn('[StressTest] 档位格式不对，例：tiers:0.85,0.7 或 ftiers:60,40,30');
-            return null;
-        }
-        if (this.csv.rowCount > 2) {
-            console.warn('[StressTest] 本轮已采样 ' + this.csv.rowCount
-                + ' 行——改档位会让这一轮前后梯度不同、数据不可比；'
-                + '正式实验请先 off → on 重来，或直接作废本轮');
-        }
-        if (isScale) this.thermalBridge.setScaleTiers(tiers);
-        else this.thermalBridge.setFrameRateTiers(tiers);
-        return this.thermalBridge.tiers();
     }
 
     /** copypage:N —— 第 N 页（每页 120 行，自动算区间） */

@@ -31,7 +31,7 @@ const { ccclass, property } = _decorator;
  *   stress2d.getStatus() / logStatus() 当前实测值（探针与现场复现都读这个）
  *
  * 为什么 shadingScale 必须再调 forceResizeAllWindows：WebPipeline 的 setter 只写
- * pipelineSceneData，不重建 RT，会出现"值变了但 RT 尺寸没变"（见 StressTestController.setScale）。
+ * pipelineSceneData，不重建 RT，会出现"值变了但 RT 尺寸没变"（见 LoadRig.setScale）。
  * 2D 场景里 0 台 DEFAULT 相机 → 走引擎 A2 整窗降分辨率（任务书 §1 前置条件）。
  */
 @ccclass('Stress2DController')

@@ -26,7 +26,7 @@ export enum DowngradeOrder {
 
 /**
  * 引擎 thermal 模块的接线层：开关温控、手动升降档、改阈值、FSR 材质、FSR 链路诊断。
- * 从 StressTestController 里拆出来的，行为与拆分前逐字一致。
+ * 从 LoadRig 里拆出来的，行为与拆分前逐字一致。
  *
  * 参数仍来自控制器的面板字段（thermalMinFrameRate / thermalTriggerPercent / …），
  * 所以本类只读 ctrl，不持有任何可调参数。
@@ -184,7 +184,7 @@ export class ThermalBridge {
     public down (): boolean {
         const th = thermalApi();
         if (!th) return false;
-        const ok = th.stepDown();
+        const ok = th.stepDown() || this._stepByTier(th, -1);
         console.log('[StressTest] manual thermal down: ' + (ok ? 'ok' : 'floor')
             + '; level=' + THERMAL_LEVEL_NAMES[th.getLevel()]);
         return ok;
@@ -194,9 +194,27 @@ export class ThermalBridge {
     public up (): boolean {
         const th = thermalApi();
         if (!th) return false;
-        const ok = th.stepUp();
+        const ok = th.stepUp() || this._stepByTier(th, 1);
         console.log('[StressTest] manual thermal up: ' + (ok ? 'ok' : 'top')
             + '; level=' + THERMAL_LEVEL_NAMES[th.getLevel()]);
+        return ok;
+    }
+
+    /**
+     * core-only 兜底：卸载 thermal-auto 后没有执行器，stepDown/stepUp 会返回 false，
+     * 这里退回 setTier(index ± 1)。索引语义与引擎一致：0 = 基准档，1..N = 降档阶梯
+     * （getDowngradeLadder() 返回的是含 base 的扁平表，所以上界是 length - 1）。
+     * 注意：setTier 的目标档在帧末（AFTER_UPDATE）才应用，比 stepDown 晚一帧。
+     */
+    private _stepByTier (th: any, dir: number): boolean {
+        const cur = Number(th.getTier?.());
+        const ladder = th.getDowngradeLadder?.() ?? [];
+        const max = Math.max(0, (ladder.length || 0) - 1);
+        if (!Number.isFinite(cur) || max <= 0) return false;
+        const next = cur + dir;
+        if (next < 0 || next > max) return false;
+        const ok = !!th.setTier?.(next);
+        if (ok) console.log('[StressTest] tier fallback -> ' + next + ' (core-only)');
         return ok;
     }
 

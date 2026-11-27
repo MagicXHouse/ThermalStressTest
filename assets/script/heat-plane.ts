@@ -18,7 +18,7 @@ export enum TintMode {
 
 /**
  * 场景 A 的平面负载装置：层数/副本的生成与销毁、自动摆位、运行时自检、粒子开关、蓝→红着色。
- * 从 StressTestController 里拆出来的，行为与拆分前逐字一致。
+ * 从 LoadRig 里拆出来的，行为与拆分前逐字一致。
  *
  * 控制器通过 this.planes.xxx() 调用；它读控制器上的面板字段（heatPlane / planeCoverage /
  * autoFitToCamera / planeDistance / coverageMargin / tintMode / pressureRange …）。
@@ -364,7 +364,7 @@ export class HeatPlaneRig {
             + ' cubes=' + this._ctrl.cubes.count
             + ' | scale=' + scale
             + ' fpsTarget=' + game.frameRate
-            + ' | thermal=' + (this._ctrl.enableThermalControl ? 'ON' : 'OFF'));
+            + ' | thermal=' + (this._ctrl.modeEnabled ? 'ON' : 'OFF'));
     }
 
     // ==================== 着色（Load 按层数 / Pressure 按帧时间） ====================

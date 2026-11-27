@@ -2,7 +2,7 @@ import { Node, MeshRenderer, Prefab, instantiate } from 'cc';
 
 /**
  * 场景 B 的 CPU 负载：立方体的生成 / 销毁 / 逐帧动画。
- * 从 StressTestController 里拆出来的，行为与拆分前逐字一致。
+ * 从 LoadRig 里拆出来的，行为与拆分前逐字一致。
  *
  * 关键约束：count === 0 时 animate() 立刻返回 —— 保证场景 A（纯 GPU）每帧不遍历任何节点，
  * 这是红线 2 的运行时边界。

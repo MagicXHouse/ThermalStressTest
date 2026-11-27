@@ -1,4 +1,5 @@
 import { Node, Label, UITransform, Graphics, Color, Layers, Canvas, director } from 'cc';
+import { thermalSetup } from './thermal-setup';
 
 /**
  * 右上角状态面板（**只读**，运行时创建，不改场景）：
@@ -75,8 +76,7 @@ export class StatusPanel {
         info.horizontalAlign = Label.HorizontalAlign.LEFT;
         this._info = info;
 
-        const bridge = this._ctrl.thermalBridge;
-        this._available = !!bridge && typeof bridge.isThermalAvailable === 'function' && bridge.isThermalAvailable();
+        this._available = thermalSetup.isAvailable();
         if (!this._available) {
             console.warn('[StressTest] 本包没有 thermal 模块（构建时被裁剪），状态面板显示为未启用');
         }
@@ -129,28 +129,19 @@ export class StatusPanel {
             return;
         }
 
-        const bridge = this._ctrl.thermalBridge;
-        const st0 = typeof this._ctrl.getStatus === 'function' ? this._ctrl.getStatus() : null;
-        // 温控总开关关着时，杠杆永远不会动 —— 显示「—」而不是「开」，
-        // 否则会让人误以为"分辨率温控开着"（其实就是这次反馈的问题）。
-        const thermalActive = !!(st0 && st0.thermalActive);
-        const scope = typeof bridge.leverScope === 'function' ? bridge.leverScope() : 'both';
-        const scaleOn = thermalActive && scope !== 'frameRate';
-        const fpsOn = thermalActive && scope !== 'scale';
-        this._paint(0, '分辨率温控: ' + (thermalActive ? (scaleOn ? '开' : '关') : '—'), scaleOn ? 'on' : 'off');
-        this._paint(1, '帧率温控: ' + (thermalActive ? (fpsOn ? '开' : '关') : '—'), fpsOn ? 'on' : 'off');
-
-        const tiers = typeof bridge.tiers === 'function' ? bridge.tiers() : { scale: [], frameRate: [] };
-        const fmt = (arr: number[]) => (arr && arr.length ? arr.join('/') : '—');
-        this._paint(2, '分辨率档位: ' + fmt(tiers.scale), 'neutral');
-        this._paint(3, '帧率档位: ' + fmt(tiers.frameRate), 'neutral');
+        const active = thermalSetup.isActive();
+        const state = thermalSetup.getState();
+        const scaleOn = active && this._ctrl.enableScale !== false;
+        const fpsOn = active && this._ctrl.enableFrameRate !== false;
+        this._paint(0, '分辨率温控: ' + (active ? (scaleOn ? '开' : '关') : '—'), scaleOn ? 'on' : 'off');
+        this._paint(1, '帧率温控: ' + (active ? (fpsOn ? '开' : '关') : '—'), fpsOn ? 'on' : 'off');
+        this._paint(2, '分辨率档位: —', 'neutral');
+        this._paint(3, '帧率档位: —', 'neutral');
 
         if (this._info) {
-            const st = st0;
-            this._info.string = st
-                ? ('scale ' + st.shadingScale + '｜' + st.frameRate + 'fps｜L' + st.thermalLevel
-                    + '｜' + (st.thermalActive ? '温控开' : '温控关'))
-                : '';
+            this._info.string = 'scale ' + Number(state.shadingScale).toFixed(2)
+                + '｜' + state.frameRate + 'fps｜L' + state.level
+                + '｜' + (active ? '温控开' : '温控关');
         }
     }
 

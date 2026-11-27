@@ -1,7 +1,7 @@
 import { game, director } from 'cc';
 
 /**
- * 帧时间自采 + CSV 记录。从 StressTestController 里拆出来的，行为与拆分前逐字一致。
+ * 帧时间自采 + CSV 记录。从 LoadRig 里拆出来的，行为与拆分前逐字一致。
  *
  * 控制器持有它：this.csv.start() / stop() / tick() / printCsv(n) / exportCsv() / cleanOld() / autoExport()。
  * 它只读控制器的少量状态（平面层数、立方体数、writeCsv、_log），写回只有 lastFps。
@@ -339,7 +339,7 @@ export class CsvRecorder {
 
     /**
      * 手动/归档导出：写入 `thermal_<A|B>_<时间戳>.csv`。
-     * A/B 取自 enableThermalControl（温控关 = baseline A，温控开 = B），避免两轮数据混在同一堆
+     * A/B 取自 modeEnabled（温控关 = baseline A，温控开 = B），避免两轮数据混在同一堆
      * thermal_*.csv 里只能靠内容猜。
      */
     public exportCsv (): string | null {
@@ -359,11 +359,11 @@ export class CsvRecorder {
         // A/B 标记按"本轮温控有没有**真正**介入过"，不看面板开关。
         // 反例：A 包面板勾着、但构建时把 thermal feature 裁掉了 —— 它其实是 baseline，
         // 按面板会误标成 B。按"真正介入过"才是数据的真实语义。
-        const panel = !!this._ctrl.enableThermalControl;
-        const everActive = !!(this._ctrl.hasThermalEverBeenActive && this._ctrl.hasThermalEverBeenActive());
+        const panel = !!this._ctrl.modeEnabled;
+        const everActive = !!this._ctrl.modeActive;
         const tag = everActive ? 'B' : 'A';
         if (everActive !== panel) {
-            console.warn('[StressTest] 导出标记为 ' + tag + '：面板 enableThermalControl=' + panel
+            console.warn('[StressTest] 导出标记为 ' + tag + '：面板 modeEnabled=' + panel
                 + '，但本轮温控' + (everActive ? '确实介入过' : '从未生效') + ' → 以运行结果为准');
         }
         const name = 'thermal_' + tag + '_' + Date.now() + '.csv';

@@ -1,7 +1,7 @@
 [
   {
     "__type__": "cc.SceneAsset",
-    "_name": "scene_3d",
+    "_name": "scene_3d_manual",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_native": "",
@@ -11,7 +11,7 @@
   },
   {
     "__type__": "cc.Scene",
-    "_name": "scene_3d",
+    "_name": "scene_3d_manual",
     "_objFlags": 0,
     "__editorExtras__": {},
     "_parent": null,
@@ -68,7 +68,7 @@
     "_globals": {
       "__id__": 49
     },
-    "_id": "5dfab035-fe55-4a3e-b9e6-ed2e0724aeb2"
+    "_id": "2542312b-a768-4180-a926-dee519790c6b"
   },
   {
     "__type__": "cc.Node",
@@ -312,11 +312,6 @@
     },
     "_enabled": true,
     "__prefab": null,
-    "enableThermalControl": true,
-    "enableScaleControl": true,
-    "enableFrameRateControl": true,
-    "useTierLadder": true,
-    "throwInTierApply": false,
     "writeCsv": true,
     "showProfiler": true,
     "heatPlane": {
@@ -334,17 +329,6 @@
     "drsToggleInterval": 10,
     "drsLowScale": 0.3,
     "drsLabel": null,
-    "thermalMinFrameRate": 30,
-    "thermalTriggerPercent": 10,
-    "thermalScaleTiersText": "0.85,0.7",
-    "thermalMinScale": 0.7,
-    "thermalWarmupSeconds": 20,
-    "autoDownAtSeconds": 0,
-    "enableFsr": true,
-    "enableAutoUpgrade": false,
-    "probeIntervalSeconds": 60,
-    "recoveryProbeSeconds": 15,
-    "downgradeOrder": 1,
     "testObjectPrefab": {
       "__uuid__": "95d708e7-cd4e-4fdf-bdbb-4bd05bad6840",
       "__expectedType__": "cc.Prefab"
@@ -366,7 +350,10 @@
     "copyTipLabel": null,
     "autoCreateCopyButton": true,
     "autoCreateStatusPanel": true,
-    "_id": "57xiASOZBDdr7aTuamvuxp"
+    "_id": "57xiASOZBDdr7aTuamvuxp",
+    "modeEnabled": true,
+    "enableScale": true,
+    "enableFrameRate": true
   },
   {
     "__type__": "cc.Node",
@@ -574,6 +561,9 @@
       },
       {
         "__id__": 17
+      },
+      {
+        "__id__": 58
       }
     ],
     "_active": true,
@@ -2078,5 +2068,63 @@
   {
     "__type__": "cc.PostSettingsInfo",
     "_toneMappingType": 0
+  },
+  {
+    "__type__": "cc.Node",
+    "_name": "ManualPanel",
+    "_objFlags": 0,
+    "__editorExtras__": {},
+    "_parent": {
+      "__id__": 14
+    },
+    "_children": [],
+    "_active": true,
+    "_components": [
+      {
+        "__id__": 59
+      }
+    ],
+    "_prefab": null,
+    "_lpos": {
+      "__type__": "cc.Vec3",
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "_lrot": {
+      "__type__": "cc.Quat",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 1
+    },
+    "_lscale": {
+      "__type__": "cc.Vec3",
+      "x": 1,
+      "y": 1,
+      "z": 1
+    },
+    "_mobility": 0,
+    "_layer": 33554432,
+    "_euler": {
+      "__type__": "cc.Vec3",
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    "_id": ""
+  },
+  {
+    "__type__": "b78c31GZ8hGz6FGChrRDZMq",
+    "_name": "",
+    "_objFlags": 0,
+    "__editorExtras__": {},
+    "node": {
+      "__id__": 58
+    },
+    "_enabled": true,
+    "__prefab": null,
+    "labelTier": null,
+    "_id": ""
   }
 ]
