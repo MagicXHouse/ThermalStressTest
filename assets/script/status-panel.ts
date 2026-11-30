@@ -140,7 +140,7 @@ export class StatusPanel {
 
         if (this._info) {
             this._info.string = 'scale ' + Number(state.shadingScale).toFixed(2)
-                + '｜' + state.frameRate + 'fps｜L' + state.level
+                + '｜' + state.frameRate + 'fps'
                 + '｜' + (active ? '温控开' : '温控关');
         }
     }
