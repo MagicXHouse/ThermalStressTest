@@ -376,21 +376,6 @@ export class ThermalBridge {
                 : (fsrImpl ? 'no-settings' : 'no-impl')));
     }
 
-    /**
-     * 运行时改 FSR 阈值（`shadingScale <= minScale` 才开 FSR）。
-     * 用来验证"0.85 档不开 FSR、0.70 档才开"是否更划算，同样不用重新构建。
-     */
-    public setFsrMinScale (minScale: number): void {
-        const th = thermalApi();
-        if (!th || typeof th.setFsrMinScale !== 'function') {
-            console.warn('[StressTest] thermal.setFsrMinScale 不可用（引擎版本过旧或被裁剪）');
-            return;
-        }
-        th.setFsrMinScale(minScale);
-        console.log('[StressTest] fsrMinScale = ' + minScale
-            + '（shadingScale <= ' + minScale + ' 才开 FSR）');
-    }
-
     /** 返回当前档位索引；模块被裁时返回 -1。 */
     public tier (): number {
         const th = thermalApi();
