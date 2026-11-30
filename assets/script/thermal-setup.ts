@@ -42,7 +42,7 @@ class ThermalSetup {
             enableAutoUpgrade: false,
             probeIntervalSeconds: 60,
             recoveryProbeSeconds: 15,
-            downgradeOrder: 0,
+ 
             enableScaleControl: opts.enableScale,
             enableFrameRateControl: opts.enableFrameRate,
             enableFsr: true,

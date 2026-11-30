@@ -12,17 +12,6 @@ function thermalApi (): any {
 }
 
 /**
- * 降档顺序预设（对应引擎 ThermalConfig.downgradeOrder）。
- * 只有开发商清楚自己的游戏对分辨率还是对帧率更敏感，所以这个是开放项。
- */
-export enum DowngradeOrder {
-    /** 先降分辨率（默认）：3D 画面为主、对糊不敏感的游戏 */
-    ScaleFirst = 0,
-    /** 先降帧率：2D/UI 为主、分辨率降了没用（Canvas 不跟着缩放）的游戏 */
-    FrameRateFirst = 1,
-}
-
-/**
  * 引擎 thermal 模块的接线层：开关温控、手动升降档、改阈值、FSR 材质、FSR 链路诊断。
  * 从 LoadRig 里拆出来的，行为与拆分前逐字一致。
  *
@@ -116,8 +105,6 @@ export class ThermalBridge {
             enableAutoUpgrade: c.enableAutoUpgrade,
             probeIntervalSeconds: c.probeIntervalSeconds,
             recoveryProbeSeconds: c.recoveryProbeSeconds,
-            // 降档顺序是开放项：先降分辨率（默认）还是先降帧率，由面板决定
-            downgradeOrder: c.downgradeOrder === DowngradeOrder.FrameRateFirst ? 'frameRate-first' : 'scale-first',
             // 面板勾选决定初始状态。这里曾经硬编码成 true —— 于是 applyLeverSwitches() 在
             // enable() 之前写的 enableScale=false 会被这次合并覆盖，导致"没勾分辨率温控也降分辨率"。
             enableScale: c.enableScaleControl !== false,
@@ -340,20 +327,6 @@ export class ThermalBridge {
         console.log('[StressTest] 帧率档位 = ' + tiers.join(' / ') + '（帧率已还原到最高档）');
     }
 
-    /**
-     * 升档顺序（'auto' | 'scale-first' | 'frameRate-first'）。
-     * 'scale-first' = 先把画质提回来，再提帧率。
-     */
-    public setUpgradeOrder (order: string): void {
-        const th: any = thermalApi();
-        if (!th || typeof th.setUpgradeOrder !== 'function') {
-            console.warn('[StressTest] thermal.setUpgradeOrder 不可用（引擎过旧，需重新构建自定义引擎）');
-            return;
-        }
-        th.setUpgradeOrder(order);
-        console.log('[StressTest] 升档顺序 = ' + order);
-    }
-
     /** 运行时开关"自动试探升档"（升档实验用，免重新打包） */
     public setAutoUpgrade (enabled: boolean): void {
         const th: any = thermalApi();
@@ -435,38 +408,6 @@ export class ThermalBridge {
         this._ctrl.thermalTriggerPercent = percent;
         thermalApi()?.setThreshold?.(percent);
         console.log('[StressTest] thermal triggerPercent = ' + percent + '%');
-    }
-
-    /**
-     * 运行时切换降档顺序（`scale-first` / `frameRate-first`），不需要重新构建。
-     *
-     * - 新引擎（含 `Thermal.setDowngradeOrder`）：直接调门面；
-     * - 旧引擎兜底：`_doStepDown` 每一步都读 `_config.downgradeOrder`，直接改它即可。
-     * 只影响**之后**的降档；已经降过的档不会回滚。
-     * 入参接受 `'frameRate-first'` / `'scale-first'`，也接受面板枚举 1 / 0。
-     */
-    public setDowngradeOrder (order: string | number): void {
-        const th = thermalApi();
-        if (!th) {
-            console.warn('[StressTest] thermal 模块不可用，无法切换降档顺序');
-            return;
-        }
-        const first = (order === 1 || order === 'frameRate-first' || order === 'framerate-first');
-        const normalized = first ? 'frameRate-first' : 'scale-first';
-        if (typeof th.setDowngradeOrder === 'function') {
-            th.setDowngradeOrder(normalized);
-        } else {
-            const ctrlImpl: any = th._controller;
-            if (!ctrlImpl || !ctrlImpl._config) {
-                console.warn('[StressTest] setDowngradeOrder 不可用：既没有引擎 setter，也没有 controller._config');
-                return;
-            }
-            ctrlImpl._config.downgradeOrder = normalized;
-            console.log('[StressTest] downgradeOrder = ' + normalized + '（旧引擎兜底：直接改 controller._config）');
-        }
-        // 同步面板字段，getStatus().downgradeOrder 才能反映真实值
-        this._ctrl.downgradeOrder = first ? DowngradeOrder.FrameRateFirst : DowngradeOrder.ScaleFirst;
-        console.log('[StressTest] downgradeOrder 现在 = ' + normalized + '（只影响之后的降档）');
     }
 
     /**
