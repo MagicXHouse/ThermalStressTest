@@ -1,7 +1,5 @@
 import { director, Material, resources, thermal } from 'cc';
 
-/** 温控三级档位的可读名字，与引擎 ThermalLevel 对应（0/1/2） */
-export const THERMAL_LEVEL_NAMES = ['Normal', 'Hot', 'Emergency'];
 
 /**
  * 取 thermal API；模块被功能裁剪掉时 `cc.thermal` 是 undefined。
@@ -129,19 +127,18 @@ export class ThermalBridge {
             enableFsr: c.enableFsr !== false,
         };
         th.enable(cfg);
-        th.onLevelChange((level: number) => {
-            console.log('[StressTest] thermal level changed -> ' + THERMAL_LEVEL_NAMES[level]);
+        th.onTierChange?.((index: number) => {
+            console.log('[StressTest] thermal tier changed -> ' + index);
         });
         if (typeof th.onAction === 'function') {
             th.onAction((e: any) => {
                 c._log('thermal ' + e.direction + ' ' + e.lever + ' ' + e.from + ' -> ' + e.to
-                    + ' level=' + e.level
                     + (e.avgMs && e.targetMs ? (' avg=' + e.avgMs.toFixed(2) + 'ms target=' + e.targetMs.toFixed(2) + 'ms') : ''));
             });
         }
         this._everActive = true;
         const state = th.getState();
-        console.log('[StressTest] thermal ON: level=' + state.level
+        console.log('[StressTest] thermal ON: tier=' + th.getTier()
             + ', scale=' + Number(state.shadingScale).toFixed(2)
             + ', fps=' + state.frameRate
             + ', trigger=' + c.thermalTriggerPercent + '%'
@@ -186,7 +183,7 @@ export class ThermalBridge {
         if (!th) return false;
         const ok = th.stepDown() || this._stepByTier(th, 1);   // +1 = 更深一档（索引 +1）
         console.log('[StressTest] manual thermal down: ' + (ok ? 'ok' : 'floor')
-            + '; level=' + THERMAL_LEVEL_NAMES[th.getLevel()]);
+            + '; tier=' + th.getTier());
         return ok;
     }
 
@@ -196,7 +193,7 @@ export class ThermalBridge {
         if (!th) return false;
         const ok = th.stepUp() || this._stepByTier(th, -1);  // -1 = 更浅一档（索引 -1）
         console.log('[StressTest] manual thermal up: ' + (ok ? 'ok' : 'top')
-            + '; level=' + THERMAL_LEVEL_NAMES[th.getLevel()]);
+            + '; tier=' + th.getTier());
         return ok;
     }
 
@@ -421,16 +418,16 @@ export class ThermalBridge {
             + '（shadingScale <= ' + minScale + ' 才开 FSR）');
     }
 
-    /** 读当前温控档位（模块被裁剪时返回 -1） */
-    public level (): number {
+    /** 返回当前档位索引；模块被裁时返回 -1。 */
+    public tier (): number {
         const th = thermalApi();
         if (!th) {
-            console.log('[StressTest] thermal level: N/A（thermal 模块未启用）');
+            console.log('[StressTest] thermal tier: N/A（thermal 模块未启用）');
             return -1;
         }
-        const level = th.getLevel();
-        console.log('[StressTest] thermal level: ' + THERMAL_LEVEL_NAMES[level] + ' (' + level + ')');
-        return level;
+        const index = Number(th.getTier?.() ?? -1);
+        console.log('[StressTest] thermal tier: ' + index);
+        return index;
     }
 
     /** 运行时改降档阈值（%），真机上调"多容易触发降档"，不用重新构建 */
