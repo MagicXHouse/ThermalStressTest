@@ -143,20 +143,6 @@ export class AutoSceneController extends Component {
                 return ok;
             }
             case 'mode': return this.sceneModeName();
-            case 'probe': {
-                // 引擎探针：business 字段只有新引擎认得。会临时替换阶梯，结束后还原。
-                const th: any = this._thermal;
-                if (!th) return 'thermal 未就绪';
-                const before = (th.getDowngradeLadder?.() ?? []).length;
-                th.setDowngradeLadder([{ business: true, onApply: () => {} }], { frameRate: 60 });
-                const after = (th.getDowngradeLadder?.() ?? []).length;
-                installTierLadder(th);   // 还原本工程的阶梯
-                return {
-                    engine: after === 2 ? 'new (business 支持)' : 'old (business 被当未知字段丢弃)',
-                    ladderBefore: before,
-                    ladderAfterProbe: after,
-                };
-            }
             case 'ladder': {
                 // 打印档位表：索引 0 = base，后面依次是降档阶梯
                 const list = this._thermal?.getDowngradeLadder?.() ?? [];
