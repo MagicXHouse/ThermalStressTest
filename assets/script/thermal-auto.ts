@@ -47,15 +47,16 @@ const LAYOUT = {
     design: { width: 960, height: 640 },
 
     status: {
-        width: 440,
+        width: 430,
         margin: 24,
+        topMargin: 60,
         padding: 16,
-        titleSize: 26,
+        titleSize: 34,
         titleGap: 10,
-        lineHeight: 30,
-        fontSize: 21,
-        logFontSize: 16,
-        logLineHeight: 22,
+        lineHeight: 40,
+        fontSize: 28,
+        logFontSize: 20,
+        logLineHeight: 28,
         logLines: 3,
         labelWidth: 130,
         sectionGap: 12,
@@ -69,9 +70,9 @@ const LAYOUT = {
     bottom: {
         margin: 24,
         padding: 16,
-        height: 58,
+        height: 60,
         gap: 12,
-        fontSize: 21,
+        fontSize: 28,
         radius: 8,
         background: new Color(0, 0, 0, 150),
         buttonColor: new Color(52, 78, 104, 235),
@@ -88,10 +89,24 @@ const LAYOUT = {
     },
 
     cube: {
-        size: 2.0,
-        color: new Color(255, 138, 61, 255),
-        rotX: 21,
-        rotY: 34,
+        /** 10x10 = 100 个，边长 0.5、间距 0.62（整体跨度约 5.6） */
+        side: 10,
+        size: 0.5,
+        spacing: 0.62,
+        span: 5.6,
+        /** 整组绕 Y 轴转速（度/秒） */
+        spinSpeed: 12,
+        /** 只建 8 份材质，按 i % 8 复用 */
+        colors: [
+            new Color(235, 64, 52, 255),
+            new Color(245, 140, 32, 255),
+            new Color(250, 214, 48, 255),
+            new Color(120, 210, 60, 255),
+            new Color(32, 190, 120, 255),
+            new Color(90, 160, 255, 255),
+            new Color(150, 80, 235, 255),
+            new Color(235, 70, 170, 255),
+        ],
     },
 
     camera: {
@@ -104,18 +119,18 @@ const LAYOUT = {
         minTrackWidth: 80,
         headerY: 300,
         headerButtonHeight: 40,
-        titleSize: 30,
+        titleSize: 38,
         tabY: 254,
         tabWidth: 200,
         tabHeight: 32,
-        tabFontSize: 21,
+        tabFontSize: 28,
         firstRowY: 190,
-        rowStep: 62,
-        rowHeight: 62,
-        titleFontSize: 22,
-        valueFontSize: 21,
-        noteFontSize: 15,
-        noteWidth: 90,
+        rowStep: 78,
+        rowHeight: 78,
+        titleFontSize: 28,
+        valueFontSize: 28,
+        noteFontSize: 20,
+        noteWidth: 110,
         colors: {
             overlay: new Color(10, 12, 16, 170),
             groove: new Color(60, 66, 78, 255),
@@ -150,6 +165,7 @@ interface SliderSpec {
     unit: string;
     warn?: boolean;
     note?: string;
+    disabled?: boolean;
     onChange?: (value: number) => void;
 }
 
@@ -190,9 +206,8 @@ interface ControlSpec {
 @ccclass('ThermalAuto')
 export class ThermalAuto extends Component {
     private _mainCamera: Camera | null = null;
-    private _cubeNode: Node | null = null;
-    private _cubeAngleX = 0;
-    private _cubeAngleY = 0;
+    private _cubeGroup: Node | null = null;
+    private _cubeAngle = 0;
 
     /** 平面负载 */
     private _planeRoot: Node | null = null;
@@ -208,7 +223,6 @@ export class ThermalAuto extends Component {
     private _logLines: Label[] = [];
     private _logs: string[] = [];
     private _layerLabel: Label | null = null;
-    private _pauseButtonLabel: Label | null = null;
     private _notice: Label | null = null;
 
     /** 参数页 */
@@ -284,10 +298,9 @@ export class ThermalAuto extends Component {
     }
 
     update(dt: number): void {
-        this._cubeAngleX = (this._cubeAngleX + dt * LAYOUT.cube.rotX) % 360;
-        this._cubeAngleY = (this._cubeAngleY + dt * LAYOUT.cube.rotY) % 360;
-        if (this._cubeNode) {
-            this._cubeNode.setRotationFromEuler(this._cubeAngleX, this._cubeAngleY, 0);
+        if (this._cubeGroup) {
+            this._cubeAngle = (this._cubeAngle + dt * LAYOUT.cube.spinSpeed) % 360;
+            this._cubeGroup.setRotationFromEuler(0, this._cubeAngle, 0);
         }
 
         if (dt > 0) {
@@ -498,21 +511,6 @@ export class ThermalAuto extends Component {
         this.applyLayerCount(this._layerCount + delta);
     }
 
-    private _togglePause(): void {
-        if (!this._requireThermal()) {
-            return;
-        }
-        if (thermal.getState().paused) {
-            thermal.resume();
-            this._warmupUntil = this._now + WARMUP_SECONDS;
-            this._log('resume（重新预热）');
-        } else {
-            thermal.pause();
-            this._log('pause');
-        }
-        this._refreshPanel();
-    }
-
     // ----------------------------------------------------------------
     // 3D
     // ----------------------------------------------------------------
@@ -546,25 +544,39 @@ export class ThermalAuto extends Component {
         scene.addChild(root);
         this._planeRoot = root;
         this._planeMesh = this._createQuadMesh();
-        this._spawnCube(root);
+        this._spawnCubes(root);
         this.applyLayerCount(LAYOUT.plane.count);
     }
 
-    private _spawnCube(root: Node): void {
-        const size = LAYOUT.cube.size;
-        const material = this._makeMaterial(LAYOUT.cube.color);
-        if (!material) {
-            return;
+    /** 10x10 立方体阵列：只建 8 份材质按 i % 8 复用，整组绕 Y 自转。 */
+    private _spawnCubes(root: Node): void {
+        const C = LAYOUT.cube;
+        const mesh = utils.createMesh(primitives.box({ width: C.size, height: C.size, length: C.size }));
+        const materials: Material[] = [];
+        for (const color of C.colors) {
+            const material = this._makeMaterial(color);
+            if (!material) {
+                return;
+            }
+            materials.push(material);
         }
-        const mesh = utils.createMesh(primitives.box({ width: size, height: size, length: size }));
-        const node = new Node('FocusCube');
-        node.layer = Layers.Enum.DEFAULT;
-        node.setPosition(0, 0, 0);
-        const meshRenderer = node.addComponent(MeshRenderer);
-        meshRenderer.mesh = mesh;
-        meshRenderer.setMaterial(material, 0);
-        root.addChild(node);
-        this._cubeNode = node;
+        const group = new Node('CubeGrid');
+        group.layer = Layers.Enum.DEFAULT;
+        group.setPosition(0, 0, 0);
+        const half = (C.side - 1) / 2;
+        for (let i = 0; i < C.side * C.side; i++) {
+            const gx = i % C.side;
+            const gy = Math.floor(i / C.side);
+            const node = new Node(`Cube${i}`);
+            node.layer = Layers.Enum.DEFAULT;
+            node.setPosition((gx - half) * C.spacing, (gy - half) * C.spacing, 0);
+            const renderer = node.addComponent(MeshRenderer);
+            renderer.mesh = mesh;
+            renderer.setMaterial(materials[i % materials.length], 0);
+            group.addChild(node);
+        }
+        root.addChild(group);
+        this._cubeGroup = group;
     }
 
     private _createQuadMesh(): Mesh {
@@ -675,13 +687,13 @@ export class ThermalAuto extends Component {
         if (!camera) {
             return;
         }
-        const halfExtent = LAYOUT.cube.size / 2;
+        const halfExtent = LAYOUT.cube.span / 2 + 0.25;
         const halfV = Math.tan(camera.fov * Math.PI / 180 / 2);
         const halfH = halfV * this._screenAspect();
         if (!(halfV > 0) || !(halfH > 0)) {
             return;
         }
-        const dist = Math.max(halfExtent / halfH, halfExtent / halfV) * 2.2;
+        const dist = Math.max(halfExtent / halfH, halfExtent / halfV) * 1.2;
         camera.node.setPosition(0, 0, dist);
     }
 
@@ -718,7 +730,7 @@ export class ThermalAuto extends Component {
             + S.logLineHeight
             + S.logLines * S.logLineHeight;
         const panel = this._createPanel('StatusPanel', S.width, height, S.background, S.radius);
-        this._addWidget(panel, { top: S.margin, right: S.margin });
+        this._addWidget(panel, { top: S.topMargin, left: S.margin });
 
         const left = -S.width / 2 + S.padding;
         let cursor = height / 2 - S.padding;
@@ -763,10 +775,9 @@ export class ThermalAuto extends Component {
         const barWidth = Math.max(1, this._canvasWidth - B.margin * 2);
         const available = Math.max(1, barWidth - B.padding * 2);
         const controls: ControlSpec[] = [
-            { text: '负载 −', width: 88, action: (): void => this._changeLayer(-1) },
+            { text: '负载 −', width: 96, action: (): void => this._changeLayer(-1) },
             { text: `${this._layerCount} 层`, width: 80, value: true },
-            { text: '负载 +', width: 88, action: (): void => this._changeLayer(1) },
-            { text: '暂停', width: 140, action: (): void => this._togglePause() },
+            { text: '负载 +', width: 96, action: (): void => this._changeLayer(1) },
             { text: '参数 ⚙', width: 130, action: (): void => this._openParams() },
             { text: '还原', width: 100, action: (): void => this._restoreScene() },
         ];
@@ -809,9 +820,6 @@ export class ThermalAuto extends Component {
                         control.action?.();
                     }, control.width);
                     button.setPosition(centerX, y, 0);
-                    if (control.text === '暂停') {
-                        this._pauseButtonLabel = this._findLabel(button);
-                    }
                 }
                 x += control.width + B.gap;
             }
@@ -849,8 +857,8 @@ export class ThermalAuto extends Component {
         const back = this._makeButton(root, '← 返回', (): void => this._closeParams(), 110, P.headerButtonHeight);
         back.setPosition(-width / 2 + P.margin + 55, P.headerY, 0);
         this._addLabel(root, '温控参数', 0, P.headerY, P.titleSize, LAYOUT.status.textColor, 360, HorizontalTextAlignment.CENTER, 0.5);
-        const reset = this._makeButton(root, '仅重置参数', (): void => this._resetDefaults(), 130, P.headerButtonHeight);
-        reset.setPosition(width / 2 - P.margin - 65, P.headerY, 0);
+        const reset = this._makeButton(root, '仅重置参数', (): void => this._resetDefaults(), 170, P.headerButtonHeight);
+        reset.setPosition(width / 2 - P.margin - 85, P.headerY, 0);
 
         this._makeTabButton(root, '降档', 0, -(P.tabWidth + 10));
         this._makeTabButton(root, '升档', 1, 0);
@@ -890,8 +898,8 @@ export class ThermalAuto extends Component {
             },
         });
         this._createSlider(this._tabs[0], tab1Rows - P.rowStep * 4, {
-            title: '采样窗口', min: 5, max: 60, step: 5, value: this._policy.windowSeconds, defaultValue: 20, unit: ' s',
-            warn: true, note: '需重启场景',
+            title: '采样窗口', min: 5, max: 60, step: 5, value: 20, defaultValue: 20, unit: ' s',
+            disabled: true, warn: true, note: '需重启场景',
         });
 
         // 页 2：升档
@@ -938,7 +946,7 @@ export class ThermalAuto extends Component {
         const tab3Rows = P.firstRowY;
         this._createSegmented(this._tabs[2], tab3Rows, {
             title: '帧率地板',
-            options: [{ label: '60', value: 60 }, { label: '30', value: 30 }, { label: '20', value: 20 }],
+            options: [{ label: '60（只降分辨率）', value: 60 }, { label: '30', value: 30 }, { label: '20', value: 20 }],
             defaultValue: 30,
             onChange: (v): void => {
                 this._fpsFloor = v;
@@ -1031,10 +1039,6 @@ export class ThermalAuto extends Component {
         thermal.restore();
         // restore 会把 FSR 还原到 enable 前的状态，这里再按默认打开。
         thermal.setFsrEnabled(true);
-        if (thermal.getState().paused) {
-            thermal.resume();
-            this._warmupUntil = this._now + WARMUP_SECONDS;
-        }
         this._logs = [];
         this._log('已还原：0 层 / 默认参数 / 回 base（60fps · 1.00）');
         this._refreshPanel();
@@ -1194,15 +1198,15 @@ export class ThermalAuto extends Component {
             const t = range > 0 ? (value - spec.min) / range : 0;
             const handleX = -width / 2 + t * width;
             graphics.clear();
-            graphics.fillColor = P.colors.groove;
+            graphics.fillColor = spec.disabled ? LAYOUT.status.dimColor : P.colors.groove;
             graphics.roundRect(-width / 2, -3, width, 6, 3);
             graphics.fill();
-            if (handleX > -width / 2) {
+            if (!spec.disabled && handleX > -width / 2) {
                 graphics.fillColor = P.colors.accent;
                 graphics.roundRect(-width / 2, -3, handleX + width / 2, 6, 3);
                 graphics.fill();
             }
-            graphics.fillColor = P.colors.handle;
+            graphics.fillColor = spec.disabled ? LAYOUT.status.dimColor : P.colors.handle;
             graphics.circle(handleX, 0, 11);
             graphics.fill();
         };
@@ -1212,8 +1216,12 @@ export class ThermalAuto extends Component {
             const steps = range > 0 ? Math.round((clamped - spec.min) / spec.step) : 0;
             value = Math.min(spec.max, Math.max(spec.min, spec.min + steps * spec.step));
             value = Number(value.toFixed(4));
-            const dirty = Math.abs(value - spec.defaultValue) > 1e-6;
-            valueLabel.string = `${value}${spec.unit}${dirty ? ' *' : ''}`;
+            if (spec.disabled) {
+                valueLabel.string = `${value}${spec.unit}（固定）`;
+            } else {
+                const dirty = Math.abs(value - spec.defaultValue) > 1e-6;
+                valueLabel.string = `${value}${spec.unit}${dirty ? ' *' : ''}`;
+            }
             redraw();
         };
 
@@ -1235,8 +1243,10 @@ export class ThermalAuto extends Component {
             setValue(spec.min + t * range);
             commit();
         };
-        track.on(Node.EventType.TOUCH_START, onTouch, this);
-        track.on(Node.EventType.TOUCH_MOVE, onTouch, this);
+        if (!spec.disabled) {
+            track.on(Node.EventType.TOUCH_START, onTouch, this);
+            track.on(Node.EventType.TOUCH_MOVE, onTouch, this);
+        }
 
         setValue(spec.value);
     }
@@ -1250,10 +1260,18 @@ export class ThermalAuto extends Component {
 
         const gap = 8;
         const count = spec.options.length;
-        const optionW = Math.max(56, Math.min(88, Math.floor((metrics.trackW - gap * (count - 1)) / count)));
-        const total = count * optionW + (count - 1) * gap;
-        let x = metrics.trackX - total / 2 + optionW / 2;
-        const items: Array<{ graphics: Graphics; label: Label; value: number }> = [];
+        // 文案长度决定按钮宽度（“60（只降分辨率）”这种长选项需要更宽），总宽超出轨道时等比压缩。
+        const widths = spec.options.map((option) => Math.max(88, Math.min(240, Math.round(option.label.length * P.valueFontSize * 0.95) + 16)));
+        let total = widths.reduce((sum, w) => sum + w, 0) + gap * (count - 1);
+        if (total > metrics.trackW) {
+            const scale = metrics.trackW / total;
+            for (let i = 0; i < widths.length; i++) {
+                widths[i] = Math.max(56, Math.floor(widths[i] * scale));
+            }
+            total = widths.reduce((sum, w) => sum + w, 0) + gap * (count - 1);
+        }
+        let x = metrics.trackX - total / 2;
+        const items: Array<{ graphics: Graphics; label: Label; value: number; width: number }> = [];
         let selected = spec.defaultValue;
 
         const paint = (): void => {
@@ -1261,18 +1279,21 @@ export class ThermalAuto extends Component {
                 const on = item.value === selected;
                 item.graphics.clear();
                 item.graphics.fillColor = on ? P.colors.selected : P.colors.unselected;
-                item.graphics.roundRect(-optionW / 2, -16, optionW, 32, 8);
+                item.graphics.roundRect(-item.width / 2, -16, item.width, 32, 8);
                 item.graphics.fill();
                 item.label.color = on ? LAYOUT.status.textColor : LAYOUT.status.dimColor;
             }
         };
 
-        for (const option of spec.options) {
+        for (let i = 0; i < spec.options.length; i++) {
+            const option = spec.options[i];
+            const optionW = widths[i];
+            const centerX = x + optionW / 2;
             const node = this._createUINode('SegOption', optionW, 32, row);
-            node.setPosition(x, 0, 0);
+            node.setPosition(centerX, 0, 0);
             const graphics = node.addComponent(Graphics);
             const label = this._addLabel(node, option.label, 0, 0, P.valueFontSize, LAYOUT.status.textColor, optionW - 6, HorizontalTextAlignment.CENTER, 0.5);
-            items.push({ graphics, label, value: option.value });
+            items.push({ graphics, label, value: option.value, width: optionW });
             node.on(Node.EventType.TOUCH_END, (): void => {
                 selected = option.value;
                 paint();
@@ -1300,14 +1321,13 @@ export class ThermalAuto extends Component {
             return;
         }
 
-        const state = thermal.getState();
         const mode = thermal.getMode();
         const ladder = thermal.getDowngradeLadder();
         const maxTier = ladder.length > 0 ? ladder.length - 1 : 0;
         const tier = Math.max(0, thermal.getTier());
 
         this._setField('auto', mode);
-        this._setField('phase', `${this._describePhase(state.paused)} ⓘ`);
+        this._setField('phase', `${this._describePhase()} ⓘ`);
         this._setField('tier', `${tier} / ${maxTier}`);
         this._setField('scale', thermal.getShadingScale().toFixed(2));
         const targetFps = Number(game.frameRate) || 1;
@@ -1325,16 +1345,10 @@ export class ThermalAuto extends Component {
         this._setField('fsr', thermal.isFsrEnabled() ? 'on' : 'off');
         this._setField('gpu', `${this._layerCount} 层`);
 
-        if (this._pauseButtonLabel) {
-            this._pauseButtonLabel.string = state.paused ? '恢复' : '暂停';
-        }
     }
 
     /** 引擎没暴露状态机，这里用事件 + 策略参数推算，面板加 ⓘ。 */
-    private _describePhase(paused: boolean): string {
-        if (paused) {
-            return '已暂停';
-        }
+    private _describePhase(): string {
         const now = this._now;
         if (now < this._warmupUntil) {
             return `预热 ${Math.ceil(this._warmupUntil - now)}s`;
@@ -1418,14 +1432,8 @@ export class ThermalAuto extends Component {
         graphics.roundRect(-width / 2, -height / 2, width, height, B.radius);
         graphics.fill();
         const label = this._addLabel(button, text, 0, 0, B.fontSize, B.buttonTextColor, width - 12, HorizontalTextAlignment.CENTER, 0.5);
-        label.node.name = 'Label';
         button.on(Node.EventType.TOUCH_END, onClick, this);
         return button;
-    }
-
-    private _findLabel(button: Node): Label | null {
-        const node = button.getChildByName('Label');
-        return node ? node.getComponent(Label) : null;
     }
 
     private _createUINode(name: string, width: number, height: number, parent: Node): Node {
